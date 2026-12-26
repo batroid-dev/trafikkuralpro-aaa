@@ -65,12 +65,12 @@ export function createAtmosphereSystem(renderer, scene, rig) {
       }
       float fbm(vec2 p) {
         float v = 0.0;
-        float a = 0.5;
+        float a = 0.52;
         mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 3; i++) {
           v += a * noise(p);
-          p = rot * p * 2.03 + vec2(1.7, 9.2);
-          a *= 0.5;
+          p = rot * p * 2.05 + vec2(1.7, 9.2);
+          a *= 0.48;
         }
         return v;
       }
@@ -78,9 +78,7 @@ export function createAtmosphereSystem(renderer, scene, rig) {
         vec3 d = normalize(vWorldPos);
         if (d.y < 0.02) discard;
         vec2 uv = d.xz / (d.y + 0.16);
-        vec2 drift1 = uv * 1.15 + vec2(uTime * 0.012, uTime * 0.004);
-        vec2 drift2 = uv * 2.1 - vec2(uTime * 0.008, -uTime * 0.005);
-        float n = fbm(drift1) * 0.72 + fbm(drift2) * 0.28;
+        float n = fbm(uv * 1.2 + vec2(uTime * 0.012, uTime * 0.004));
         float density = smoothstep(uCoverage, uCoverage + 0.34, n);
         float horizonFade = smoothstep(0.02, 0.24, d.y);
         float sunGlow = pow(max(dot(d, normalize(uSunDir)), 0.0), 6.0);
@@ -96,7 +94,7 @@ export function createAtmosphereSystem(renderer, scene, rig) {
   scene.add(clouds);
 
   // === 3. YILDIZLAR & AY ===
-  const starCount = 1600;
+  const starCount = 900;
   const starPos = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
     const a = Math.random() * Math.PI * 2;
@@ -137,14 +135,14 @@ export function createAtmosphereSystem(renderer, scene, rig) {
 
   // Dinamik sokak lambası ışık havuzu
   const LAMP_POS = [];
-  const POOL_LIGHTS = Array.from({ length: 6 }, () => {
+  const POOL_LIGHTS = Array.from({ length: 4 }, () => {
     const pl = new THREE.PointLight(0xffcf86, 0, 38, 1.5);
     scene.add(pl);
     return pl;
   });
 
   // === 5. YAĞMUR ÇİZGİLERİ ===
-  const rainCount = 1200;
+  const rainCount = 560;
   const rainPos = new Float32Array(rainCount * 6);
   const rainSeeds = new Float32Array(rainCount * 3);
   for (let i = 0; i < rainCount; i++) {

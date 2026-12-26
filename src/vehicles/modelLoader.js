@@ -63,8 +63,8 @@ export function createHybridVehicle(specKey, colorOverride, textures, onUpgrade 
         const glbWheels = [];
         model.traverse(child => {
           if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
+            child.castShadow = child.name === 'body';
+            child.receiveShadow = child.name === 'body';
             if (child.name === 'body' && child.material?.isMeshPhysicalMaterial) {
               child.material = child.material.clone();
               child.material.color.setHex(colorOverride ?? spec.col);
@@ -74,13 +74,16 @@ export function createHybridVehicle(specKey, colorOverride, textures, onUpgrade 
               child.material.roughness = 0.14;
             }
             if (child.name === 'glass') {
+              // transmission > 0 tüm sahneyi her karede 2. kez render ederek FPS'i yarıya düşürür!
               child.material = new THREE.MeshPhysicalMaterial({
-                color: 0xffffff,
-                metalness: 0.25,
-                roughness: 0.02,
-                transmission: 0.72,
+                color: 0x0f2538,
+                metalness: 0.35,
+                roughness: 0.04,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.03,
                 transparent: true,
-                opacity: 0.55
+                opacity: 0.48,
+                envMapIntensity: 2.0
               });
             }
           }

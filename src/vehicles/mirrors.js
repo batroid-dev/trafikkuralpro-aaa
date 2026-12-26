@@ -8,25 +8,25 @@ import { state } from '../core/state.js';
  * - Hızlı / Mobil / VR modda yüksek yansımalı envMap ayna olarak kalır.
  */
 export function createMirrorSystem(renderer, scene) {
-  const rtRear = new THREE.WebGLRenderTarget(256, 96, {
+  const rtRear = new THREE.WebGLRenderTarget(160, 64, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true
   });
-  const rtLeft = new THREE.WebGLRenderTarget(128, 80, {
+  const rtLeft = new THREE.WebGLRenderTarget(96, 64, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true
   });
-  const rtRight = new THREE.WebGLRenderTarget(128, 80, {
+  const rtRight = new THREE.WebGLRenderTarget(96, 64, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true
   });
 
-  const camRear = new THREE.PerspectiveCamera(58, 256 / 96, 0.3, 240);
-  const camLeft = new THREE.PerspectiveCamera(52, 128 / 80, 0.3, 180);
-  const camRight = new THREE.PerspectiveCamera(52, 128 / 80, 0.3, 180);
+  const camRear = new THREE.PerspectiveCamera(58, 160 / 64, 0.3, 180);
+  const camLeft = new THREE.PerspectiveCamera(52, 96 / 64, 0.3, 140);
+  const camRight = new THREE.PerspectiveCamera(52, 96 / 64, 0.3, 140);
 
   let frameCounter = 0;
   let boundCar = null;
@@ -42,7 +42,8 @@ export function createMirrorSystem(renderer, scene) {
     const enabled = state.GFX >= 1 && !state.MOB && !renderer.xr.isPresenting && state.camMode === 1 && state.st === 'play';
     if (!enabled) return;
 
-    if (++frameCounter % 2 !== 0) return;
+    const stride = state.GFX === 2 ? 3 : 4;
+    if (++frameCounter % stride !== 0) return;
 
     const mm = car.userData.mirrorMeshes;
     if (boundCar !== car) {

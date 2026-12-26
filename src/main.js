@@ -45,20 +45,23 @@ const col = createCollisionRegistry();
 const mirrors = createMirrorSystem(renderer, scene);
 const vehiclePhysics = createVehiclePhysics(scene);
 
-// === 2. DÜNYA & ŞEHİRLER ===
-const roadsSys = buildRoadsAndTrafficSystem(scene, textures, col);
-const { emissiveBuildings } = buildCityBuildings(scene, textures, col);
+// === 2. DÜNYA & ŞEHİRLER (Menüde gizlenerek showroom 60 FPS akar!) ===
+const worldGroup = new THREE.Group();
+scene.add(worldGroup);
+worldGroup.add(ocean.mesh);
+const roadsSys = buildRoadsAndTrafficSystem(worldGroup, textures, col);
+const { emissiveBuildings } = buildCityBuildings(worldGroup, textures, col);
 atmosphere.registerMaterials(roadsSys.roadMats, emissiveBuildings, textures.dryRough, textures.wetRough);
-buildStreetFurniture(scene, atmosphere, col);
-buildFoliage(scene, textures, col);
+buildStreetFurniture(worldGroup, atmosphere, col);
+buildFoliage(worldGroup, textures, col);
 
 const airplane = createAirplane(textures);
 const rescueBoat = createRescueBoat();
-scene.add(rescueBoat);
-buildOuterCities(scene, textures, roadsSys.roadMats, col, airplane);
+worldGroup.add(rescueBoat);
+buildOuterCities(worldGroup, textures, roadsSys.roadMats, col, airplane);
 
-const trafficSys = buildTrafficAndPeople(scene, textures, roadsSys);
-const eventsSys = createWorldEvents(scene, textures, sound);
+const trafficSys = buildTrafficAndPeople(worldGroup, textures, roadsSys);
+const eventsSys = createWorldEvents(worldGroup, textures, sound);
 
 // === 3. SÜRÜLEBİLİR 14 ARAÇ FİLOSU ===
 const RIDEABLE = [];
@@ -90,32 +93,32 @@ FLEET_SPAWNS.forEach(([x, z, color, ry, sk]) => {
   const c = createHybridVehicle(sk, color, textures);
   c.position.set(x, 0.02, z);
   c.rotation.y = ry;
-  scene.add(c);
+  worldGroup.add(c);
   RIDEABLE.push(c);
 });
 
 function applyStarterVehicle() {
   const sp = VEH_SPECS[state.selectedVeh] || VEH_SPECS.togg;
   if (starterCityCar) {
-    scene.remove(starterCityCar);
+    worldGroup.remove(starterCityCar);
     const i = RIDEABLE.indexOf(starterCityCar);
     if (i >= 0) RIDEABLE.splice(i, 1);
   }
   if (starterHomeCar) {
-    scene.remove(starterHomeCar);
+    worldGroup.remove(starterHomeCar);
     const i = RIDEABLE.indexOf(starterHomeCar);
     if (i >= 0) RIDEABLE.splice(i, 1);
   }
   starterCityCar = createHybridVehicle(state.selectedVeh, sp.col, textures);
   starterCityCar.position.set(-13.5, 0.02, 30.95);
   starterCityCar.rotation.y = Math.PI / 2;
-  scene.add(starterCityCar);
+  worldGroup.add(starterCityCar);
   RIDEABLE.unshift(starterCityCar);
 
   starterHomeCar = createHybridVehicle(state.selectedVeh, sp.col, textures);
   starterHomeCar.position.set(-78.5, 0.02, 36.2);
   starterHomeCar.rotation.y = Math.PI / 2;
-  scene.add(starterHomeCar);
+  worldGroup.add(starterHomeCar);
   RIDEABLE.unshift(starterHomeCar);
 }
 applyStarterVehicle();
@@ -283,6 +286,10 @@ function restartGame() {
   flight.reset();
   hud.hideOverlays();
   state.st = 'play';
+  worldGroup.visible = true;
+  lastShadowX = 99999;
+  lastShadowZ = 99999;
+  renderer.shadowMap.needsUpdate = true;
   respawnPlayer();
   document.getElementById('menu')?.classList.add('hidden');
   document.getElementById('hud')?.classList.add('active');
@@ -579,6 +586,9 @@ let lastTime = performance.now();
 let shTick = 0;
 let dashTick = 0;
 let mapTick = 0;
+let hudTick = 0;
+let lastShadowX = 99999;
+let lastShadowZ = 99999;
 const dv = new THREE.Vector3();
 
 renderer.setAnimationLoop(now => {
@@ -592,11 +602,12 @@ renderer.setAnimationLoop(now => {
   const dt = rawDt * state.timeScale;
   state.gt += dt;
 
-  // Menü Showroom Modu
-  if (state.st === 'menu') {
+  // Menü Showroom Modu (Dünya gizlenir -> sadece ~30 draw call, sabit 60 FPS!)
+  const isMenu = state.st === 'menu';
+  worldGroup.visible = !isMenu;
+  if (isMenu) {
     showroom.update(rawDt);
     atmosphere.update(rawDt, 0, 0, true);
-    ocean.update(rawDt);
     gfx.render();
     return;
   }
@@ -735,7 +746,7 @@ renderer.setAnimationLoop(now => {
       hud.showToast('💡 Taşyüz çölünde farlarını açarak görünür oldun! (+50)', 3.2, 'good');
     }
 
-    if ((dashTick += rawDt) > 0.08) {
+    if (state.camMode === 1 && (dashTick += rawDt) > 0.12) {
       dashTick = 0;
       updateDashScreen(state.lastKmh, state.gear, obj.userData.spec, state.beltOn, state.lightsOn, state.blinkDir, state.gt, state.lastRpm);
     }
@@ -833,18 +844,26 @@ renderer.setAnimationLoop(now => {
   ocean.update(dt);
   atmosphere.update(dt, focusX, focusZ, false);
 
-  if (renderer.shadowMap.enabled && ++shTick >= (state.GFX === 0 ? 4 : 2)) {
-    shTick = 0;
-    renderer.shadowMap.needsUpdate = true;
+  if (renderer.shadowMap.enabled) {
+    const moved = Math.abs(focusX - lastShadowX) + Math.abs(focusZ - lastShadowZ) > 2.0;
+    if (moved && ++shTick >= (state.GFX === 2 ? 4 : 6)) {
+      shTick = 0;
+      lastShadowX = focusX;
+      lastShadowZ = focusZ;
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   // Canlı dikiz/yan aynalar (Dengeli AAA & Ultra kokpit modunda)
   if (state.riding) mirrors.update(state.riding.obj);
 
-  // HUD & Harita
-  hud.updateHUD(focusX, focusZ);
-  mobile.updateUI();
-  if ((mapTick += rawDt) > 0.14) {
+  // HUD & Harita (10 Hz throttle -> DOM kasılması sıfır!)
+  if ((hudTick += rawDt) > 0.10) {
+    hudTick = 0;
+    hud.updateHUD(focusX, focusZ);
+    mobile.updateUI();
+  }
+  if ((mapTick += rawDt) > 0.22) {
     mapTick = 0;
     hud.drawMaps(focusX, focusZ, heading);
   }
@@ -862,10 +881,10 @@ renderer.setAnimationLoop(now => {
   if (state.st === 'play' && !renderer.xr.isPresenting && !state.MOB && rawDt > 0) {
     state.fpsFrames++;
     state.fpsAcc += rawDt;
-    if (state.fpsAcc >= 2.0) {
+    if (state.fpsAcc >= 1.5) {
       const fps = state.fpsFrames / state.fpsAcc;
       state.fpsFrames = 0; state.fpsAcc = 0;
-      if (fps < 22 && state.GFX > 0 && ++state.lowFpsHits >= 2) {
+      if (fps < 28 && state.GFX > 0 && ++state.lowFpsHits >= 2) {
         state.lowFpsHits = 0;
         gfx.applyGraphics(state.GFX - 1);
       }

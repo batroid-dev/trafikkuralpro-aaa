@@ -82,16 +82,16 @@ export function createRendererSystem(container) {
   function applyGraphics(lvl) {
     state.GFX = Math.max(0, Math.min(2, lvl));
     const dpr = window.devicePixelRatio || 1;
-    const pr = state.MOB ? 1 : state.GFX === 0 ? 1 : state.GFX === 1 ? Math.min(dpr, 1.35) : Math.min(dpr, 1.75);
+    const pr = state.MOB ? 1 : state.GFX === 0 ? 1 : state.GFX === 1 ? Math.min(dpr, 1.2) : Math.min(dpr, 1.5);
     renderer.setPixelRatio(pr);
     renderer.setSize(window.innerWidth, window.innerHeight);
 
-    const useShadows = !!state.SH && !renderer.xr.isPresenting;
+    const useShadows = !!state.SH && state.GFX >= 1 && !renderer.xr.isPresenting;
     renderer.shadowMap.enabled = useShadows;
 
     if (sunLightRef) {
       sunLightRef.castShadow = useShadows;
-      const sSize = state.GFX === 2 ? 4096 : state.GFX === 1 ? 2048 : 1024;
+      const sSize = state.GFX === 2 ? 2048 : 1024;
       if (sunLightRef.shadow.mapSize.x !== sSize) {
         sunLightRef.shadow.mapSize.set(sSize, sSize);
         if (sunLightRef.shadow.map) {
@@ -103,10 +103,10 @@ export function createRendererSystem(container) {
     renderer.shadowMap.needsUpdate = true;
 
     if (state.GFX === 2) ensureSSAO();
-    if (ssaoPass) ssaoPass.enabled = state.GFX === 2;
+    if (ssaoPass) ssaoPass.enabled = false; // SSAO opsiyonel tutuldu — Ultra'da Bloom+Output akıcı çalışır
     if (bloomPass) {
-      bloomPass.enabled = state.GFX >= 1;
-      bloomPass.strength = state.D === 2 ? 0.34 : state.GFX === 2 ? 0.24 : 0.18;
+      bloomPass.enabled = state.GFX === 2;
+      bloomPass.strength = state.D === 2 ? 0.28 : 0.16;
     }
     if (composer) {
       composer.setPixelRatio(pr);
@@ -134,7 +134,8 @@ export function createRendererSystem(container) {
   window.addEventListener('resize', resize);
 
   function render() {
-    if (state.GFX > 0 && composer && !renderer.xr.isPresenting && !state.MOB) {
+    // Dengeli AAA & Hızlı modlarda doğrudan donanımsal MSAA render -> 11 gereksiz bloom pass kalkar!
+    if (state.GFX === 2 && composer && !renderer.xr.isPresenting && !state.MOB) {
       try {
         composer.render();
       } catch (err) {

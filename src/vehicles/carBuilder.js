@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEH_SPECS, getBrandLogoTex } from './specs.js';
 import { state } from '../core/state.js';
 
@@ -121,7 +122,113 @@ function getWheelShared(textures) {
   return _wheelShared;
 }
 
-// === YÜKSEK DETAYLI 3D ALAŞIM JANT + LASTİK + FREN DİSKİ + KALİPER ===
+const _wheelGeoCache = new Map();
+
+function normalizeForMerge(g, keepUV = true) {
+  const out = g.index ? g.toNonIndexed() : g.clone();
+  if (!out.getAttribute('normal')) out.computeVertexNormals();
+  if (!keepUV && out.getAttribute('uv')) out.deleteAttribute('uv');
+  if (keepUV && !out.getAttribute('uv')) {
+    const n = out.getAttribute('position').count;
+    out.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  }
+  return out;
+}
+
+function getMergedWheelGeos(radius, width, spokes) {
+  const key = `${radius.toFixed(3)}_${width.toFixed(3)}_${spokes}`;
+  if (_wheelGeoCache.has(key)) return _wheelGeoCache.get(key);
+
+  const rimR = radius * 0.68;
+
+  // 1. Lastik + omuzlar (1 mesh, UV korunur!)
+  const tireParts = [];
+  const tBase = new THREE.CylinderGeometry(radius, radius, width * 0.94, 18, 1);
+  tBase.rotateZ(Math.PI / 2);
+  tireParts.push(normalizeForMerge(tBase, true));
+  tBase.dispose();
+  [-width * 0.36, width * 0.36].forEach(ox => {
+    const sh = new THREE.TorusGeometry(radius * 0.87, radius * 0.125, 6, 18);
+    sh.rotateY(Math.PI / 2);
+    sh.translate(ox, 0, 0);
+    tireParts.push(normalizeForMerge(sh, true));
+    sh.dispose();
+  });
+  const tireGeo = mergeGeometries(tireParts, false);
+  tireParts.forEach(p => p.dispose());
+
+  // 2. Koyu iç kasnak + arka diskler
+  const darkParts = [];
+  const brl = new THREE.CylinderGeometry(rimR, rimR, width * 0.98, 18, 1, true);
+  brl.rotateZ(Math.PI / 2);
+  darkParts.push(normalizeForMerge(brl, false));
+  brl.dispose();
+
+  const discParts = [];
+  const calParts = [];
+  const alloyParts = [];
+
+  for (const side of [-1, 1]) {
+    const ry = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+
+    const back = new THREE.CircleGeometry(rimR * 0.96, 18);
+    back.rotateY(ry); back.translate(side * (width * 0.482), 0, 0);
+    darkParts.push(normalizeForMerge(back, false));
+    back.dispose();
+
+    const disc = new THREE.CircleGeometry(rimR * 0.72, 18);
+    disc.rotateY(ry); disc.translate(side * (width * 0.492), 0, 0);
+    discParts.push(normalizeForMerge(disc, false));
+    disc.dispose();
+
+    const cal = new THREE.BoxGeometry(0.035, rimR * 0.42, rimR * 0.24);
+    cal.translate(side * (width * 0.498), rimR * 0.14, rimR * 0.46);
+    calParts.push(normalizeForMerge(cal, false));
+    cal.dispose();
+
+    const lip = new THREE.TorusGeometry(rimR * 0.98, radius * 0.038, 6, 20);
+    lip.rotateY(Math.PI / 2); lip.translate(side * (width * 0.506), 0, 0);
+    alloyParts.push(normalizeForMerge(lip, false));
+    lip.dispose();
+
+    const hub = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.29, 0.04, 12);
+    hub.rotateZ(Math.PI / 2); hub.translate(side * (width * 0.508), 0, 0);
+    alloyParts.push(normalizeForMerge(hub, false));
+    hub.dispose();
+
+    for (let i = 0; i < spokes; i++) {
+      const ang = (i * Math.PI * 2) / spokes;
+      const sp = new THREE.BoxGeometry(width * 0.06, rimR * 0.94, radius * 0.088);
+      sp.translate(side * (width * 0.506), rimR * 0.48, 0);
+      sp.rotateX(ang);
+      alloyParts.push(normalizeForMerge(sp, false));
+      sp.dispose();
+
+      const sp2 = new THREE.BoxGeometry(width * 0.05, rimR * 0.66, radius * 0.052);
+      sp2.rotateX(-0.35);
+      sp2.translate(side * (width * 0.506), rimR * 0.56, rimR * 0.16);
+      sp2.rotateX(ang);
+      alloyParts.push(normalizeForMerge(sp2, false));
+      sp2.dispose();
+    }
+  }
+
+  const res = {
+    tireGeo,
+    darkGeo: mergeGeometries(darkParts, false),
+    discGeo: mergeGeometries(discParts, false),
+    calGeo: mergeGeometries(calParts, false),
+    alloyGeo: mergeGeometries(alloyParts, false)
+  };
+  darkParts.forEach(p => p.dispose());
+  discParts.forEach(p => p.dispose());
+  calParts.forEach(p => p.dispose());
+  alloyParts.forEach(p => p.dispose());
+  _wheelGeoCache.set(key, res);
+  return res;
+}
+
+// === YÜKSEK DETAYLI 3D ALAŞIM JANT + LASTİK + FREN DİSKİ + KALİPER (Sadece 5 draw call!) ===
 export function createDetailedWheel(radius, width, textures, caliperCol = 0xef4444, spokes = 5) {
   const wheelGroup = new THREE.Group();
   const sh = getWheelShared(textures);
@@ -131,77 +238,14 @@ export function createDetailedWheel(radius, width, textures, caliperCol = 0xef44
     calMat = new THREE.MeshStandardMaterial({ color: caliperCol, roughness: 0.24, metalness: 0.55 });
     sh.caliperCache.set(caliperCol, calMat);
   }
-
-  // Lastik gövdesi (hafif daraltılmış -> jant yüzü dışta parlak görünür!)
-  const tireGeo = new THREE.CylinderGeometry(radius, radius, width * 0.94, 22, 1);
-  tireGeo.rotateZ(Math.PI / 2);
-  const tire = new THREE.Mesh(tireGeo, tireMat);
-  tire.castShadow = true;
+  const g = getMergedWheelGeos(radius, width, spokes);
+  const tire = new THREE.Mesh(g.tireGeo, tireMat);
   tire.receiveShadow = true;
   wheelGroup.add(tire);
-
-  const shoulderGeo = new THREE.TorusGeometry(radius * 0.87, radius * 0.125, 8, 22);
-  shoulderGeo.rotateY(Math.PI / 2);
-  [-width * 0.36, width * 0.36].forEach(ox => {
-    const shM = new THREE.Mesh(shoulderGeo, tireMat);
-    shM.position.x = ox;
-    wheelGroup.add(shM);
-  });
-
-  const rimR = radius * 0.68;
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, width * 0.98, 20, 1, true).rotateZ(Math.PI / 2), darkAlloy);
-  wheelGroup.add(barrel);
-
-  const backingGeo = new THREE.CircleGeometry(rimR * 0.96, 20);
-  const discFaceGeo = new THREE.CircleGeometry(rimR * 0.72, 20);
-  const lipGeo = new THREE.TorusGeometry(rimR * 0.98, radius * 0.038, 8, 22);
-  lipGeo.rotateY(Math.PI / 2);
-  const spokeGeo = new THREE.BoxGeometry(width * 0.06, rimR * 0.94, radius * 0.088);
-  const spokeSubGeo = new THREE.BoxGeometry(width * 0.05, rimR * 0.66, radius * 0.052);
-  const hubGeo = new THREE.CylinderGeometry(rimR * 0.25, rimR * 0.29, 0.04, 14).rotateZ(Math.PI / 2);
-  const calGeo = new THREE.BoxGeometry(0.035, rimR * 0.42, rimR * 0.24);
-
-  for (const side of [-1, 1]) {
-    // Koyu iç jant arka yüzeyi
-    const back = new THREE.Mesh(backingGeo, darkAlloy);
-    back.position.x = side * (width * 0.482);
-    back.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    wheelGroup.add(back);
-
-    // Metalik fren diski + renkli kaliper
-    const disc = new THREE.Mesh(discFaceGeo, discMat);
-    disc.position.x = side * (width * 0.492);
-    disc.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    wheelGroup.add(disc);
-
-    const cal = new THREE.Mesh(calGeo, calMat);
-    cal.position.set(side * (width * 0.498), rimR * 0.14, rimR * 0.46);
-    wheelGroup.add(cal);
-
-    // Dış parlak krom jant dudağı + göbek + Y-kollu alaşım kollar
-    const lip = new THREE.Mesh(lipGeo, alloyMat);
-    lip.position.x = side * (width * 0.506);
-    wheelGroup.add(lip);
-
-    const hub = new THREE.Mesh(hubGeo, alloyMat);
-    hub.position.x = side * (width * 0.508);
-    wheelGroup.add(hub);
-
-    for (let i = 0; i < spokes; i++) {
-      const ang = (i * Math.PI * 2) / spokes;
-      const sg = new THREE.Group();
-      sg.rotation.x = ang;
-      const sp = new THREE.Mesh(spokeGeo, alloyMat);
-      sp.position.set(side * (width * 0.506), rimR * 0.48, 0);
-      sg.add(sp);
-      const sp2 = new THREE.Mesh(spokeSubGeo, alloyMat);
-      sp2.position.set(side * (width * 0.506), rimR * 0.56, rimR * 0.16);
-      sp2.rotation.x = -0.35;
-      sg.add(sp2);
-      wheelGroup.add(sg);
-    }
-  }
-
+  wheelGroup.add(new THREE.Mesh(g.darkGeo, darkAlloy));
+  wheelGroup.add(new THREE.Mesh(g.discGeo, discMat));
+  wheelGroup.add(new THREE.Mesh(g.calGeo, calMat));
+  wheelGroup.add(new THREE.Mesh(g.alloyGeo, alloyMat));
   return wheelGroup;
 }
 
@@ -872,7 +916,7 @@ export function buildTrafficCarMesh(colorHex, variant, textures) {
   }
 
   const body = new THREE.Mesh(bGeos.lower, paint);
-  body.castShadow = true; body.receiveShadow = true;
+  body.castShadow = false; body.receiveShadow = true;
   g.add(body);
   const cab = new THREE.Mesh(bGeos.cab, glass);
   g.add(cab);
