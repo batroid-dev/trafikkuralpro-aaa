@@ -209,7 +209,8 @@ button.s, button.on {
 
 .menu-bottom-dock {
   display: grid;
-  grid-template-columns: 1.38fr 1fr;
+  grid-template-columns: minmax(0, 620px);
+  justify-content: center;
   gap: 10px;
   pointer-events: auto;
 }

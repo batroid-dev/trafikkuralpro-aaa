@@ -293,7 +293,7 @@ function restartGame() {
   respawnPlayer();
   document.getElementById('menu')?.classList.add('hidden');
   document.getElementById('hud')?.classList.add('active');
-  hud.showToast(`🚶 AŞAMA 1: ${state.MQ[0].n} · [Shift] Koş, [F] Araca Bin`, 5.5);
+  hud.showToast(`🚶 AŞAMA 1: ${state.MQ[0].n} · [Shift] Koş, önce görevi tamamla!`, 5.5);
 }
 
 function startPlay() {
@@ -373,18 +373,28 @@ function mountRide() {
   // İniş
   if (state.riding) {
     const obj = state.riding.obj;
-    const rx = obj.position.x + Math.cos(obj.rotation.y) * 2.4;
-    const rz = obj.position.z - Math.sin(obj.rotation.y) * 2.4;
+    const rx = obj.position.x + Math.cos(obj.rotation.y) * 2.8;
+    const rz = obj.position.z - Math.sin(obj.rotation.y) * 2.8;
     obj.userData.speed = 0;
     state.riding = null;
     state.engineOn = false;
+    state.beltOn = false;
+    state.blinkDir = 0;
+    state.py = 0;
+    state.vy = 0;
+    state.pitch = 0;
+    state.yaw = obj.rotation.y + Math.PI;
     state.doorTarget = obj;
     state.doorAnim = 1.0;
-    rig.position.set(rx, 0, rz);
-    rig.rotation.set(0, obj.rotation.y + Math.PI, 0);
-    camera.position.set(0, 1.58, 0);
+    const blocked = col.hit(rx, rz, 0.4);
+    rig.position.set(blocked ? obj.position.x : rx, 0, blocked ? obj.position.z : rz);
+    rig.rotation.set(0, state.yaw, 0);
+    camera.position.set(0, renderer.xr.isPresenting ? 0 : 1.58, 0);
+    camera.rotation.set(0, 0, 0);
     document.getElementById('rain-lens')?.classList.remove('active');
     sound.updateEngine(false, 0, null, false);
+    hud.updateHUD(rig.position.x, rig.position.z);
+    mobile.updateUI();
     hud.showToast('🚪 Araçtan indin.', 1.6);
     return;
   }
@@ -399,31 +409,69 @@ function mountRide() {
     state.oceanFlightT = 0;
     state.engineFailed = false;
     state.planeCrashed = false;
+    hud.updateHUD(airplane.position.x, airplane.position.z);
+    mobile.updateUI();
     hud.showToast('✈️ Bozkurtport Jet Kalkışa Hazır! [W] Gaz · [Boşluk] Tırman!', 4.5, 'good');
     return;
   }
 
-  // En yakın aracı bul
-  let best = null, bestD = 7.2;
-  for (const obj of RIDEABLE) {
-    const d = Math.hypot(rig.position.x - obj.position.x, rig.position.z - obj.position.z);
-    if (d < bestD) { bestD = d; best = obj; }
-  }
-  if (!best) {
-    hud.showToast('🚘 Binmek için bir araca biraz daha yaklaş! [F]', 2.0);
+  // Ömer Operasyonu tamamlanmadan arabaya binilemez (Jüri Demo hariç)
+  if (state.mi < 1 && !state.demoMode) {
+    sound.beep(240, 0.2, 'triangle', 0.14);
+    hud.showToast("🚶 Önce Ömer Operasyonu'nu bitirip İtfaiye'yi çağır!", 4.0);
     return;
   }
 
-  state.riding = { obj: best };
+  // En yakın aracı bul (18m yarıçap: filo + park halindeki + trafikteki araçlar)
+  let best = null, bestType = '', bestD = 18;
+  for (const obj of RIDEABLE) {
+    const d = Math.hypot(rig.position.x - obj.position.x, rig.position.z - obj.position.z);
+    if (d < bestD) { bestD = d; best = obj; bestType = 'ride'; }
+  }
+  for (const c of trafficSys.cars) {
+    if (c.taken || !c.mesh.visible) continue;
+    const d = Math.hypot(rig.position.x - c.x, rig.position.z - c.z);
+    if (d < bestD) { bestD = d; best = c; bestType = 'traffic'; }
+  }
+  for (const p of trafficSys.parked) {
+    if (p.taken || !p.mesh.visible) continue;
+    const d = Math.hypot(rig.position.x - p.x, rig.position.z - p.z);
+    if (d < bestD) { bestD = d; best = p; bestType = 'parked'; }
+  }
+  if (!best) {
+    hud.showToast('🚘 18m içinde araç yok! Yola veya park halindeki araca yaklaş [F]', 2.5);
+    return;
+  }
+
+  let carObj = best;
+  if (bestType === 'traffic' || bestType === 'parked') {
+    best.taken = true;
+    best.mesh.visible = false;
+    const specKey = ['vw', 'togg', 'peugeot'][(best.i ?? 0) % 3];
+    carObj = createHybridVehicle(specKey, best.color, textures);
+    carObj.position.set(best.x, 0.02, best.z);
+    carObj.rotation.y = best.ry;
+    worldGroup.add(carObj);
+    RIDEABLE.push(carObj);
+  }
+
+  state.riding = { obj: carObj };
+  state.gear = 1;
+  state.beltOn = false;
+  state.blinkDir = 0;
   state.camMode = 0; // Başlangıçta dış kamerada sculpted modeli görsün, [C] ile kokpite geçsin
   state.engineOn = true; // Kullanımı kolay, [G] ile durdurulup çalıştırılabilir
-  state.doorTarget = best;
+  state.doorTarget = carObj;
   state.doorAnim = 1.0;
-  state.yaw = best.rotation.y;
+  state.yaw = carObj.rotation.y;
   state.pitch = 0;
-  updateRadioScreen(RADIO_STATIONS[state.radioIdx], best.userData.carHp, best.userData.fuel, best.userData.spec?.ev);
+  state.carCD = state.gt + 2.5;
+  state.pedCD = state.gt + 2.5;
+  updateRadioScreen(RADIO_STATIONS[state.radioIdx], carObj.userData.carHp, carObj.userData.fuel, carObj.userData.spec?.ev);
   sound.beep(280, 0.22, 'triangle', 0.14);
-  hud.showToast(`🚘 ${best.userData.spec.brand} · [K] Kemer · [C] Kokpit · [Q/E] Sinyal`, 3.6, 'good');
+  hud.updateHUD(carObj.position.x, carObj.position.z);
+  mobile.updateUI();
+  hud.showToast(`🚘 ${carObj.userData.spec.brand} · [K] Kemer · [C] Kokpit · [Q/E] Sinyal`, 3.6, 'good');
   if (!state.tutDone.has('cockpit') && state.tutEnabled) tut.start('cockpit');
 }
 
@@ -458,7 +506,7 @@ window.addEventListener('keydown', e => {
     else if (state.st === 'info') resumeGame();
     else if (state.st === 'end') restartGame();
   }
-  if (e.code === 'KeyF') mountRide();
+  if (e.code === 'KeyF' && !e.repeat) mountRide();
   if (e.code === 'KeyK') toggleBelt();
   if (e.code === 'KeyQ') setSignal(-1);
   if (e.code === 'KeyE') setSignal(1);

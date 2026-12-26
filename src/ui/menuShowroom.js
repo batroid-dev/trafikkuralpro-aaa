@@ -90,30 +90,31 @@ export function createMenuShowroom(scene, camera, textures, callbacks) {
 
   function buildGarageUI() {
     const grid = document.getElementById('veh-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
-    ALL_VEH_KEYS.forEach(key => {
-      const sp = VEH_SPECS[key];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'v-tile' + (state.selectedVeh === key ? ' sel' : '');
-      const hex = '#' + sp.col.toString(16).padStart(6, '0');
-      btn.innerHTML = `
-        <div class="v-tile-top">
-          <span class="v-dot" style="background:${hex}"></span>
-          <span class="v-cat">${sp.cat}</span>
-        </div>
-        <div class="v-name">${sp.brand}</div>
-      `;
-      btn.onclick = () => {
-        state.selectedVeh = key;
-        grid.querySelectorAll('.v-tile').forEach(x => x.classList.remove('sel'));
-        btn.classList.add('sel');
-        showVehicleInShowroom(key);
-        if (callbacks.onSelectVehicle) callbacks.onSelectVehicle(key);
-      };
-      grid.appendChild(btn);
-    });
+    if (grid) {
+      grid.innerHTML = '';
+      ALL_VEH_KEYS.forEach(key => {
+        const sp = VEH_SPECS[key];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'v-tile' + (state.selectedVeh === key ? ' sel' : '');
+        const hex = '#' + sp.col.toString(16).padStart(6, '0');
+        btn.innerHTML = `
+          <div class="v-tile-top">
+            <span class="v-dot" style="background:${hex}"></span>
+            <span class="v-cat">${sp.cat}</span>
+          </div>
+          <div class="v-name">${sp.brand}</div>
+        `;
+        btn.onclick = () => {
+          state.selectedVeh = key;
+          grid.querySelectorAll('.v-tile').forEach(x => x.classList.remove('sel'));
+          btn.classList.add('sel');
+          showVehicleInShowroom(key);
+          if (callbacks.onSelectVehicle) callbacks.onSelectVehicle(key);
+        };
+        grid.appendChild(btn);
+      });
+    }
     showVehicleInShowroom(state.selectedVeh);
   }
 
