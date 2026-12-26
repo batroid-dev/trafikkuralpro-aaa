@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>TrafikKuralPro AAA — Fotorealistik 3D Şehir, Havaalanı &amp; Okyanus Finali</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b192c'/%3E%3Ccircle cx='32' cy='20' r='7' fill='%23ef4444'/%3E%3Ccircle cx='32' cy='34' r='7' fill='%23fbbf24'/%3E%3Ccircle cx='32' cy='48' r='7' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="canvas-root"></div>
+  <div id="vignette"></div>
+  <div id="rain-lens"></div>
+  <div id="screen-flash"></div>
+  <div id="radar-flash"></div>
+
+  <!-- Öğretici Overlay -->
+  <div id="tut-vignette"></div>
+  <div id="tut-banner">
+    <div class="tut-top">
+      <span id="tut-badge">🎓 AĞIR ÇEKİM ÖĞRETİCİ</span>
+      <span class="tut-step" id="tut-step">1/1</span>
+      <button id="tut-skip" type="button">Atla [Esc]</button>
+    </div>
+    <div id="tut-ttl"></div>
+    <div id="tut-dsc"></div>
+    <div id="tut-key"></div>
+  </div>
+
+  <!-- Ana Menü & 3D Canlı Garaj Showroom -->
+  <div id="menu">
+    <div class="menu-topbar">
+      <div class="brand-lockup">
+        <div class="brand-badge">TÜBİTAK 2204 · 3D &amp; WebXR · 5 Şehir · 14 Araç</div>
+        <h1>TrafikKuralPro <span class="accent-gold">AAA</span></h1>
+        <p class="brand-sub">Fotorealistik şehir mimarisi, fiziksel gökyüzü, 14 detaylı araç dinamiği, μ sürtünme fren fiziği ve 112 acil durum simülasyonu.</p>
+      </div>
+      <div class="menu-stages">
+        <div class="stage-chip"><span>01</span><div><b>Ömer Operasyonu</b><small>Yaya &amp; 112 İtfaiye</small></div></div>
+        <div class="stage-chip"><span>02</span><div><b>Şehir &amp; Otoban</b><small>14 Araç &amp; Kurallar</small></div></div>
+        <div class="stage-chip"><span>03</span><div><b>Havaalanı Finali</b><small>Uçuş &amp; Kurtarma</small></div></div>
+      </div>
+    </div>
+
+    <div class="menu-center-spacer" id="showroom-drag-zone" title="Aracı 360° döndürmek için sürükleyin">
+      <div class="showroom-hint">🖱️ Aracı 360° döndürmek için sürükle · Tekerlek ile yakınlaştır</div>
+    </div>
+
+    <div class="menu-bottom-dock">
+      <section class="dock-card dock-garage">
+        <div class="dock-head">
+          <h2>🚘 3D Garaj &amp; Araç Seçimi</h2>
+          <span class="pill" id="garage-count">14 Araç</span>
+        </div>
+        <div class="veh-grid" id="veh-grid"></div>
+        <div class="veh-specs" id="veh-specs"></div>
+      </section>
+
+      <section class="dock-card dock-settings">
+        <div class="dock-head">
+          <h2>⚙️ Atmosfer &amp; Simülasyon</h2>
+          <span class="pill pill-cyan">Canlı HDRI</span>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-lbl">Hava Durumu &amp; Saat</div>
+          <div class="seg-3">
+            <button type="button" data-d="0">☀️ Gündüz</button>
+            <button type="button" data-d="1" class="s">🌅 Gün Batımı</button>
+            <button type="button" data-d="2">🌧️ Gece + Yağmur</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-lbl">Grafik &amp; Trafik Yoğunluğu</div>
+          <div class="seg-2">
+            <button type="button" id="btn-menu-gfx" class="s">✨ Dengeli AAA</button>
+            <button type="button" id="btn-menu-sh" class="s">Gölgeler: Açık</button>
+          </div>
+          <div class="seg-3" style="margin-top:6px">
+            <button type="button" data-traf="0">Az Trafik</button>
+            <button type="button" data-traf="1" class="s">Orta Trafik</button>
+            <button type="button" data-traf="2">Yoğun Trafik</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-lbl">Vites &amp; Sunum Modu</div>
+          <div class="seg-2">
+            <button type="button" id="btn-menu-trans" class="s">⚙️ Vites: Otomatik</button>
+            <button type="button" id="btn-menu-cycle">☀️ Gün Döngüsü: Kapalı</button>
+          </div>
+          <div class="seg-2" style="margin-top:6px">
+            <button type="button" id="btn-menu-tut" class="s">🎬 Öğretici: Açık</button>
+            <button type="button" id="btn-menu-demo">🎓 Senaryo Modu</button>
+          </div>
+        </div>
+
+        <div class="play-actions">
+          <button type="button" id="btn-play-pc" class="btn-primary">▶ Bilgisayarda Oyna</button>
+          <div class="play-sub">
+            <button type="button" id="btn-play-mob" class="btn-blue">📱 Mobil</button>
+            <button type="button" id="btn-play-vr" class="btn-purple">🥽 WebXR VR</button>
+          </div>
+        </div>
+
+        <div class="ctrl-tabs-wrap">
+          <div class="ctrl-tabs">
+            <button type="button" class="c-tab on" data-ctab="pc">⌨️ PC</button>
+            <button type="button" class="c-tab" data-ctab="mob">📱 Mobil</button>
+            <button type="button" class="c-tab" data-ctab="vr">🥽 VR</button>
+          </div>
+          <div class="ctrl-help" id="ctrl-help-text">
+            <b>W/A/S/D</b> Yürü/Sür · <b>G</b> Start/Stop · <b>Shift</b> Koş · <b>F</b> Bin/İn · <b>M</b> Vites/Harita · <b>K</b> Kemer · <b>Q/E</b> Sinyal · <b>L</b> Far · <b>H</b> Korna · <b>R</b> Radyo · <b>C</b> Kamera · <b>B</b> Albüm · <b>Boşluk</b> Zıpla/Fren
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Oyun İçi HUD -->
+  <div id="hud">
+    <div id="hud-left">
+      <canvas id="minimap" width="220" height="220" title="Büyük Haritayı Aç [M]"></canvas>
+      <div id="nav-card">
+        <div class="nav-lbl">GPS HEDEF</div>
+        <div id="nav-target">ARKADAŞ</div>
+        <div id="nav-dist">— m</div>
+      </div>
+    </div>
+
+    <div id="hud-top-right">
+      <div class="hud-row">
+        <div id="hp-pill" title="Trafik Levhası Albümünü Aç [B]">❤️❤️❤️ · 📘 0/12 · 0 P</div>
+      </div>
+      <div id="stage-pill">🚶 AŞAMA 1: Ömer Operasyonu</div>
+      <div id="city-pill">📍 EGEPORT (82) · Limit 50</div>
+      <div id="hud-tools">
+        <button type="button" id="btn-hud-tut" class="on">🎬 Öğretici</button>
+        <button type="button" id="btn-hud-snd">🔊 Ses</button>
+        <button type="button" id="btn-hud-gfx">✨ Dengeli</button>
+        <button type="button" id="btn-hud-time">🌅 Ortam</button>
+        <button type="button" id="btn-hud-menu" title="Garaj / Ana Menü">🏠</button>
+      </div>
+    </div>
+
+    <div id="speedo">
+      <div class="spd-top">
+        <span id="spd-veh">Togg T10X</span>
+        <span id="spd-fuel">🔋 %100</span>
+      </div>
+      <div class="spd-main">
+        <div class="spd-gauge">
+          <div id="spd-val">0</div>
+          <small>KM/S</small>
+        </div>
+        <div class="spd-gear-box">
+          <div id="spd-gear">D1</div>
+          <small id="spd-trans">OTO</small>
+        </div>
+      </div>
+      <div class="rpm-track"><div id="rpm-fill"></div></div>
+      <div class="spd-indicators">
+        <span id="ind-sigl" class="ind">◀</span>
+        <span id="ind-belt" class="ind ind-warn">🔓</span>
+        <span id="ind-light" class="ind">💡</span>
+        <span id="ind-eng" class="ind">⏻</span>
+        <span id="ind-sigr" class="ind">▶</span>
+      </div>
+      <div id="spd-status">Lim: 50 · 🟢 YEŞİL</div>
+      <div id="spd-brake">Duruş: 0 m (μ=0.85)</div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast"></div>
+
+  <!-- Quiz / Bilgi / Bitiş Paneli -->
+  <div id="quiz-overlay">
+    <div id="quiz-card"></div>
+  </div>
+
+  <!-- Levha Albümü -->
+  <div id="album-overlay">
+    <div id="album-box">
+      <div class="album-hd">
+        <h2>📘 Trafik Levhası Albümü</h2>
+        <button type="button" id="btn-close-album">Kapat [B]</button>
+      </div>
+      <div id="album-grid"></div>
+    </div>
+  </div>
+
+  <!-- Büyük Harita -->
+  <div id="bigmap-overlay">
+    <canvas id="bigmap-canvas" width="1024" height="1024"></canvas>
+  </div>
+
+  <!-- Mobil Dokunmatik Kontroller -->
+  <div id="touch-ui">
+    <div id="touch-look"></div>
+    <div id="tc-walk">
+      <div id="joystick"><div id="joystick-knob"></div></div>
+      <button type="button" id="mb-jump" class="mb-circle">ZIPLA</button>
+      <button type="button" id="mb-run" class="mb-circle">KOŞ</button>
+      <button type="button" id="mb-enter" class="mb-circle">BİN</button>
+      <button type="button" id="mb-map" class="mb-circle">HARİTA</button>
+      <button type="button" id="mb-alb" class="mb-circle">LEVHA</button>
+    </div>
+    <div id="tc-drive">
+      <button type="button" id="md-l" class="md-steer">◀</button>
+      <button type="button" id="md-r" class="md-steer">▶</button>
+      <button type="button" id="md-brk" class="md-pedal"><span>▼</span><span>FREN</span></button>
+      <button type="button" id="md-gas" class="md-pedal"><span>▲</span><span>GAZ</span></button>
+      <button type="button" id="md-gear" class="md-side">V1 ⚙️</button>
+      <button type="button" id="md-exit" class="md-side">🚪 İN</button>
+      <button type="button" id="md-cam" class="md-side">🎥 KAM</button>
+      <div id="md-bar">
+        <button type="button" id="md-sigl" class="md-util" title="Sol Sinyal">◀</button>
+        <button type="button" id="md-sigr" class="md-util" title="Sağ Sinyal">▶</button>
+        <button type="button" id="md-far" class="md-util" title="Far">💡</button>
+        <button type="button" id="md-eng" class="md-util" title="Start / Stop">⏻</button>
+        <button type="button" id="md-horn" class="md-util" title="Korna">📢</button>
+        <button type="button" id="md-rad" class="md-util" title="Radyo">📻</button>
+        <button type="button" id="md-belt" class="md-util" title="Kemer">🔓</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
