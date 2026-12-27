@@ -165,28 +165,55 @@ function loseHP(amount, reason) {
   return false;
 }
 
+const lastSW = new THREE.Vector3(HOME[0], 0, HOME[1]);
+
 function askQuiz(ctx, data) {
+  if (state.st !== 'play' || state.hp <= 0) return;
   let q = null;
   if (ctx === 'sg') {
     const s = SQ[data.t];
-    q = { t: s[0], o: s[1], a: s[2], img: data.t, signKey: data.t, pts: 100 };
+    q = [s[0], s[1], s[2], data.t];
   } else if (ctx === 'cw') {
-    const s = pk(QC);
-    q = { t: s[0], o: s[1], a: s[2], pts: 80, cw: data };
+    q = pk(QC);
   } else if (ctx === 'sw') {
-    const s = pk(QS);
-    q = { t: s[0], o: s[1], a: s[2], pts: 80 };
+    q = pk(QS);
   } else if (ctx === 'jw') {
-    q = { t: QJ[0], o: QJ[1], a: QJ[2], pts: 60 };
+    q = QJ;
   } else if (ctx === 'math') {
-    const s = pk(QMATH);
-    q = { t: s[0], o: s[1], a: s[2], pts: 150 };
+    q = pk(QMATH);
   } else if (ctx === 'tl') {
     const s = pk(QL);
-    q = { t: s[0], o: s[1], a: s[2], img: s[3], pts: 80 };
+    q = [s[0], s[1], s[2], s[3]];
   }
   if (!q) return;
-  state.cq = q;
+
+  // Şıkları karıştır (orijinaldeki gibi)
+  const opts = q[1].map((txt, idx) => ({ txt, ok: idx === q[2] }));
+  for (let i = opts.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [opts[i], opts[j]] = [opts[j], opts[i]];
+  }
+  const ansIdx = opts.findIndex(o => o.ok);
+  const tops = {
+    cw: 'Yaya geçidi',
+    jw: 'Yolun ortası',
+    sg: 'Trafik levhası',
+    tl: 'Trafik ışığı',
+    sw: 'Kaldırım',
+    math: 'Yol-Hız-Zaman'
+  };
+
+  state.cq = {
+    t: q[0],
+    o: opts.map(o => o.txt),
+    a: ansIdx,
+    ctx,
+    top: tops[ctx] || 'Trafik Kuralı',
+    img: (ctx === 'sg' || ctx === 'tl') ? q[3] : null,
+    signKey: ctx === 'sg' ? data?.t : null,
+    cw: ctx === 'cw' ? data : null,
+    pts: 100
+  };
   state.st = 'quiz';
   hud.renderQuizOverlay();
 }
@@ -194,22 +221,32 @@ function askQuiz(ctx, data) {
 function answerQuiz(i) {
   if (!state.cq) return;
   const q = state.cq;
-  if (i === q.a) {
-    state.score += q.pts || 80;
-    sound.good();
-    if (q.signKey) state.learnedSigns.add(q.signKey);
-    if (q.cw) q.cw.u = state.gt + 16;
-    state.msg = `✅ DOĞRU CEVAP! (+${q.pts || 80} puan)`;
-  } else {
-    state.errs[q.t] = (state.errs[q.t] || 0) + 1;
-    loseHP(1, 'Yanlış trafik kuralı cevabı.');
-    state.msg = `❌ Yanlış cevap! Doğrusu: "${q.o[q.a]}"`;
-  }
   state.cq = null;
-  if (state.hp > 0) {
-    state.st = 'info';
-    hud.renderQuizOverlay();
+  if (i !== q.a) {
+    const right = q.o[q.a];
+    return crash(`Yanlış cevap! Doğrusu: «${right}».`, q.top);
   }
+
+  // Doğru cevap: yeşil flaş + melodi + anında oyuna devam (ara bilgi kartı yok!)
+  state.score += q.pts || 100;
+  sound.good();
+  hud.flashScreen('rgba(102,255,153,0.34)', 280);
+  if (q.ctx === 'sg' && q.signKey && !state.learnedSigns.has(q.signKey)) {
+    state.learnedSigns.add(q.signKey);
+    hud.updateHUD(rig.position.x, rig.position.z);
+    hud.showToast(`📘 Yeni Levha Öğrenildi! (${state.learnedSigns.size}/12) +100`, 4.0, 'good');
+  } else if (q.ctx === 'cw' && q.cw) {
+    q.cw.u = state.gt + 16;
+    hud.showToast('✅ Harika! Araçlar durdu, güvenle geç. (+100)', 4.0, 'good');
+  } else if (q.ctx === 'jw') {
+    rig.position.set(lastSW.x, 0, lastSW.z);
+    hud.showToast('✅ Doğru! Yaya geçidini kullanalım. (+100)', 4.0, 'good');
+  } else {
+    hud.showToast('✅ Çok doğru! +100 Puan', 3.5, 'good');
+  }
+  hud.hideOverlays();
+  state.st = 'play';
+  state.cd = state.gt + 2.0;
 }
 
 function damageCar(obj, amt) {
@@ -352,12 +389,14 @@ function respawnPlayer() {
   state.beltOn = false;
   state.engineOn = false;
   rig.position.set(HOME[0], 0, HOME[1]);
+  lastSW.copy(rig.position);
   state.yaw = 0;
   state.pitch = 0;
   rig.rotation.set(0, 0, 0);
   camera.position.set(0, renderer.xr.isPresenting ? 0 : 1.58, 0);
   camera.rotation.set(0, 0, 0);
   state.cd = state.gt + 2.5;
+  state.evT = 90 + Math.random() * 60;
 }
 
 function restartGame() {
@@ -377,9 +416,12 @@ function restartGame() {
   state.si = 0;
   state.brd = 0;
   state.sgT = 0;
-  state.redCD = state.pedCD = state.carCD = state.speedCD = state.radarCD = 0;
+  state.redCD = state.pedCD = state.carCD = state.speedCD = state.radarCD = state.zoneCD = state.offCD = state.overSpdT = 0;
+  state.evT = 90 + Math.random() * 60;
   state.pilotLicense = false;
   ccar.visible = false;
+  roadsSys.SGN.forEach(q => { q.c = 0; });
+  roadsSys.CW.forEach(w => { w.u = 0; });
   state.MQ = [OM_MISSION, ...[...MP_DRV].sort(() => Math.random() - 0.5), AIRPORT_MISSION];
   eventsSys.reset();
   flight.reset();
@@ -774,7 +816,7 @@ renderer.setAnimationLoop(now => {
 
   // === DRAMATİK KAZA ANİMASYONU (Araç Çarpması + Eve Dönüş) ===
   if (state.st === 'crash') {
-    crashAnim(dt);
+    crashAnim(rawDt);
     gfx.render();
     return;
   }
@@ -899,6 +941,45 @@ renderer.setAnimationLoop(now => {
       state.score += 50;
       hud.showToast('💡 Taşyüz çölünde farlarını açarak görünür oldun! (+50)', 3.2, 'good');
     }
+    if (isDesert(focusX, focusZ) && !state.lightsOn && state.gt > state.offCD) {
+      state.offCD = state.gt + 12;
+      hud.showToast('🏜️ Çöl kum fırtınası! Görüş düşük, [L] ile farını aç!', 4.0);
+    }
+    // Off-road, Okul/Hastane (30) ve Hız Sınırı (50) uyarıları
+    if (!phys.paved && Math.abs(obj.userData.speed) > 2.5 && state.gt > state.offCD) {
+      state.offCD = state.gt + 6;
+      hud.showToast('🌿 Yoldan çıktın! Asfalt yolda gitmelisin (Max 25).', 3.0);
+    }
+    const dOkul = Math.hypot(focusX - PL['OKUL'][0], focusZ - PL['OKUL'][1]);
+    const dHast = Math.hypot(focusX - PL['HASTANE'][0], focusZ - PL['HASTANE'][1]);
+    if ((dOkul < 24 || dHast < 24) && state.gt > state.zoneCD) {
+      state.zoneCD = state.gt + 14;
+      hud.showToast(`⚠️ ${dOkul < 24 ? 'Okul' : 'Hastane'} Bölgesi! Hızını 30 km/s altında tut!`, 3.5);
+    }
+    if (lim === 50 && state.lastKmh > 58) {
+      state.overSpdT += dt;
+      if (state.overSpdT > 2.5 && state.gt > state.speedCD) {
+        state.overSpdT = 0;
+        state.speedCD = state.gt + 10;
+        state.score = Math.max(0, state.score - 20);
+        state.errs['Hız Sınırı'] = (state.errs['Hız Sınırı'] || 0) + 1;
+        hud.showToast('⚠️ Şehir içi hız sınırı 50 km/s! (-20)', 3.8, 'danger');
+      }
+    } else {
+      state.overSpdT = 0;
+    }
+    // Araç kullanırken öğrenilmemiş levha sorusu
+    if (state.gt > state.sgT && state.st === 'play' && Math.abs(focusX) < 250 && Math.abs(focusZ) < 250) {
+      for (const sg of roadsSys.SGN) {
+        if (!sg.l && sg.c < state.gt && !state.learnedSigns.has(sg.t) && Math.hypot(focusX - sg.x, focusZ - sg.z) < 6.0) {
+          sg.c = state.gt + 180;
+          state.sgT = state.gt + 22;
+          obj.userData.speed = 0;
+          askQuiz('sg', sg);
+          break;
+        }
+      }
+    }
 
     if (state.camMode === 1 && (dashTick += rawDt) > 0.12) {
       dashTick = 0;
@@ -940,25 +1021,41 @@ renderer.setAnimationLoop(now => {
       hud.showToast('⭐ Harika! Yaya üst geçidini kullandın! (+50)', 3.5, 'good');
     }
 
-    // Yaya geçidi sorusu
-    if (state.gt > state.cd && Math.abs(rig.position.x) < 245 && Math.abs(rig.position.z) < 245) {
+    // Yaya geçidi, yolun ortası (jw), trafik ışığı (tl), levha (sg) ve rastgele kaldırım sorusu (sw)
+    if (Math.abs(rig.position.x) < 245 && Math.abs(rig.position.z) < 245) {
+      const rd = onRoad(rig.position.x, rig.position.z);
+      if (!rd && hh < 1) lastSW.copy(rig.position);
+
+      let onCW = false;
       for (const w of roadsSys.CW) {
-        if (inCrosswalk(w, rig.position.x, rig.position.z) && w.u < state.gt) {
-          state.cwCount++;
-          if (state.cwCount % 3 === 0) askQuiz('cw', w);
-          else { w.u = state.gt + 16; state.cd = state.gt + 2.5; hud.showToast('🟢 Yaya geçidi açık, güvenle geç!', 2.2, 'good'); }
+        const dx = Math.abs(rig.position.x - w.x);
+        const dz = Math.abs(rig.position.z - w.z);
+        if (w.a ? (dx < 3.0 && dz < 6.5) : (dz < 3.0 && dx < 6.5)) {
+          onCW = true;
+          if (w.u < state.gt && state.gt > state.cd) {
+            state.cwCount++;
+            if (state.cwCount % 3 === 0) askQuiz('cw', w);
+            else { w.u = state.gt + 16; state.cd = state.gt + 2.0; hud.showToast('🟢 Yaya geçidi açık! Güvenle geç.', 2.2, 'good'); }
+          }
           break;
         }
       }
-      // Levha sorusu
-      if (state.gt > state.sgT && state.st === 'play') {
-        for (const sg of roadsSys.SGN) {
-          if (sg.c < state.gt && Math.hypot(rig.position.x - sg.x, rig.position.z - sg.z) < 3.8) {
-            sg.c = state.gt + 180;
-            state.sgT = state.gt + 20;
-            askQuiz('sg', sg);
-            break;
+      if (state.st === 'play' && rd && hh < 1 && !onCW && state.gt > state.cd) {
+        askQuiz('jw');
+      } else if (state.st === 'play' && !rd && hh < 1 && state.gt > state.cd) {
+        if (state.gt > state.sgT) {
+          for (const sg of roadsSys.SGN) {
+            if (sg.c < state.gt && Math.hypot(rig.position.x - sg.x, rig.position.z - sg.z) < 4.0) {
+              sg.c = state.gt + 180;
+              state.sgT = state.gt + 18;
+              askQuiz(sg.l ? 'tl' : 'sg', sg);
+              break;
+            }
           }
+        }
+        if (state.st === 'play' && (state.evT -= dt) <= 0) {
+          state.evT = 90 + Math.random() * 60;
+          askQuiz('sw');
         }
       }
     }

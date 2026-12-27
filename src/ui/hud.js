@@ -18,12 +18,14 @@ export function createHudSystem(callbacks) {
     state.toastUntil = state.gt + sec;
   }
 
+  let flashTimer = null;
   function flashScreen(color = 'rgba(239,68,68,0.55)', duration = 260) {
     const el = document.getElementById('screen-flash');
     if (!el) return;
+    if (flashTimer) clearTimeout(flashTimer);
     el.style.background = color;
     el.style.opacity = '1';
-    setTimeout(() => { el.style.opacity = '0'; }, duration);
+    flashTimer = setTimeout(() => { el.style.opacity = '0'; flashTimer = null; }, duration);
   }
 
   function flashRadar() {
@@ -364,7 +366,7 @@ export function createHudSystem(callbacks) {
     if (state.st === 'quiz' && state.cq) {
       const q = state.cq;
       card.innerHTML = `
-        <div class="hd"><span>🚦 Trafik Kuralları Sorusu</span><b>${state.score} P</b></div>
+        <div class="hd"><span>🚦 ${q.top || 'Trafik Kuralları Sorusu'}</span><b>${state.score} P</b></div>
         ${q.img ? `<div class="im"><img src="${IMG[q.img]}" alt="" /></div>` : ''}
         <div class="qt">${q.t}</div>
         <div class="op">
