@@ -86,7 +86,12 @@ const FLEET_SPAWNS = [
   [-22, -935, 0xf1f5f9, 0, 'tesla'],
   [935, 22, 0x064e3b, Math.PI / 2, 'rangerover'],
   [-935, 22, 0xb91c1c, Math.PI / 2, 'togg'],
-  [22, 935, 0xc8d0da, 0, 'mercedes']
+  [22, 935, 0xc8d0da, 0, 'mercedes'],
+  [-94, 41, 0xdc2626, 0, 'porsche'],
+  [48, -28, 0x2563eb, 0, 'audi'],
+  [-56, 30.95, 0xea580c, Math.PI / 2, 'mustang'],
+  [12, -30.95, 0xb91c1c, Math.PI / 2, 'togg'],
+  [-70, 30.95, 0x0f172a, Math.PI / 2, 'mercedes']
 ];
 
 FLEET_SPAWNS.forEach(([x, z, color, ry, sk]) => {
@@ -97,8 +102,12 @@ FLEET_SPAWNS.forEach(([x, z, color, ry, sk]) => {
   RIDEABLE.push(c);
 });
 
+const ccar = createHybridVehicle('porsche', 0xe63946, textures);
+ccar.visible = false;
+worldGroup.add(ccar);
+let crashHit = 0;
+
 function applyStarterVehicle() {
-  const sp = VEH_SPECS[state.selectedVeh] || VEH_SPECS.togg;
   if (starterCityCar) {
     worldGroup.remove(starterCityCar);
     const i = RIDEABLE.indexOf(starterCityCar);
@@ -109,13 +118,14 @@ function applyStarterVehicle() {
     const i = RIDEABLE.indexOf(starterHomeCar);
     if (i >= 0) RIDEABLE.splice(i, 1);
   }
-  starterCityCar = createHybridVehicle(state.selectedVeh, sp.col, textures);
+  // Çeşitli ikonik başlangıç araçları (sadece TOGG değil!)
+  starterCityCar = createHybridVehicle('porsche', 0xdc2626, textures);
   starterCityCar.position.set(-13.5, 0.02, 30.95);
   starterCityCar.rotation.y = Math.PI / 2;
   worldGroup.add(starterCityCar);
   RIDEABLE.unshift(starterCityCar);
 
-  starterHomeCar = createHybridVehicle(state.selectedVeh, sp.col, textures);
+  starterHomeCar = createHybridVehicle('bmw', 0x1d4ed8, textures);
   starterHomeCar.position.set(-78.5, 0.02, 36.2);
   starterHomeCar.rotation.y = Math.PI / 2;
   worldGroup.add(starterHomeCar);
@@ -202,6 +212,85 @@ function answerQuiz(i) {
   }
 }
 
+function damageCar(obj, amt) {
+  const u = obj.userData;
+  if (u.carHp === undefined) u.carHp = 100;
+  u.carHp = Math.max(10, u.carHp - amt);
+  if (u.hood && u.type !== 'moto' && u.type !== 'ebike') {
+    u.hood.rotation.x = -(100 - u.carHp) * 0.0022;
+    u.hood.position.y = 0.66 - (100 - u.carHp) * 0.0012;
+  }
+  if (u.dmgSmoke) u.dmgSmoke.visible = u.carHp < 55;
+  updateRadioScreen(RADIO_STATIONS[state.radioIdx], u.carHp, u.fuel, u.spec?.ev);
+  if (u.carHp <= 25) hud.showToast("⚠️ ARAÇ ARIZALANDI! Egeport SANAYİ'ye gidip tamir ettir!", 4.0, 'danger');
+}
+
+function crash(m, tp) {
+  if (state.st !== 'play' && state.st !== 'quiz') return;
+  state.errs[tp] = (state.errs[tp] || 0) + 1;
+  state.score = Math.max(0, state.score - 50);
+  state.msg = `${m} (-1 Can) Eve geri dönüyorsun.`;
+  state.after = 'respawn';
+  hud.hideOverlays();
+  if (state.riding) {
+    const obj = state.riding.obj;
+    rig.position.set(obj.position.x, 0, obj.position.z);
+    obj.userData.speed = 0;
+    state.riding = null;
+    state.engineOn = false;
+    state.beltOn = false;
+    state.blinkDir = 0;
+    if (!renderer.xr.isPresenting) {
+      camera.position.set(0, 1.58, 0);
+      camera.rotation.set(0, 0, 0);
+    }
+    hud.updateHUD(rig.position.x, rig.position.z);
+    mobile.updateUI();
+    sound.updateEngine(false, 0, null, false);
+  }
+  camera.getWorldDirection(dv);
+  dv.y = 0;
+  if (dv.lengthSq() < 0.001) dv.set(0, 0, -1);
+  dv.normalize();
+  state.crashDx = dv.x * 0.77 - dv.z * 0.64;
+  state.crashDz = dv.z * 0.77 + dv.x * 0.64;
+  ccar.position.set(rig.position.x + state.crashDx * 18, 0.03, rig.position.z + state.crashDz * 18);
+  ccar.rotation.set(0, 0, 0);
+  ccar.lookAt(rig.position.x, 0.03, rig.position.z);
+  ccar.visible = true;
+  state.st = 'crash';
+  state.crashT = 0;
+  crashHit = 0;
+  sound.beep(420, 0.35, 'square', 0.16);
+  setTimeout(() => sound.beep(420, 0.35, 'square', 0.16), 220);
+}
+
+function crashAnim(dt) {
+  state.crashT += Math.max(dt, 0.016);
+  const ct = state.crashT;
+  const d = ct < 0.85 ? 18 * (1 - (ct / 0.85) ** 2) : -(ct - 0.85) * 16;
+  ccar.position.set(rig.position.x + state.crashDx * d, 0.03, rig.position.z + state.crashDz * d);
+  if (ct >= 0.85 && !crashHit) {
+    crashHit = 1;
+    hud.flashScreen('rgba(255,255,255,0.95)', 360);
+    sound.beep(60, 0.55, 'square', 0.24);
+    sound.beep(140, 0.35, 'sawtooth', 0.20);
+  }
+  if (crashHit) {
+    rig.position.y = Math.sin(ct * 60) * 0.12 * Math.max(0, 1.5 - ct);
+    if (!renderer.xr.isPresenting) camera.rotation.z = Math.min(1, (ct - 0.85) * 4) * 0.45;
+  }
+  if (ct > 1.65) {
+    ccar.visible = false;
+    rig.position.y = 0;
+    camera.rotation.z = 0;
+    if (!loseHP(1, 'Trafik kazası geçirdiğin için canın kalmadı.')) {
+      state.st = 'info';
+      hud.renderQuizOverlay();
+    }
+  }
+}
+
 function advanceMission() {
   const m = state.MQ[state.mi];
   const s = m?.s[state.si];
@@ -209,7 +298,7 @@ function advanceMission() {
   state.score += s[2];
   sound.good();
   state.msg = `${s[1]} (+${s[2]})`;
-  if (s[3] === 'boom') eventsSys.triggerBoom();
+  if (s[3] === 'boom') eventsSys.triggerBoom((colStr, ms) => hud.flashScreen(colStr, ms));
   if (s[3] === 'truck') eventsSys.triggerFireTruck();
   if (s[3] === 'pilot') {
     state.pilotLicense = true;
@@ -234,6 +323,15 @@ function advanceMission() {
 
 function resumeGame() {
   hud.hideOverlays();
+  if (state.after === 'respawn') {
+    state.after = '';
+    state.st = 'play';
+    respawnPlayer();
+    hud.updateHUD(rig.position.x, rig.position.z);
+    mobile.updateUI();
+    hud.showToast('🏠 Evine döndün! Yola dikkatli çık.', 2.6);
+    return;
+  }
   if (state.after === 'math') {
     state.after = '';
     return askQuiz('math');
@@ -281,6 +379,7 @@ function restartGame() {
   state.sgT = 0;
   state.redCD = state.pedCD = state.carCD = state.speedCD = state.radarCD = 0;
   state.pilotLicense = false;
+  ccar.visible = false;
   state.MQ = [OM_MISSION, ...[...MP_DRV].sort(() => Math.random() - 0.5), AIRPORT_MISSION];
   eventsSys.reset();
   flight.reset();
@@ -447,7 +546,7 @@ function mountRide() {
   if (bestType === 'traffic' || bestType === 'parked') {
     best.taken = true;
     best.mesh.visible = false;
-    const specKey = ['vw', 'togg', 'peugeot'][(best.i ?? 0) % 3];
+    const specKey = ['vw', 'rangerover', 'peugeot', 'bmw', 'ford'][(best.variant ?? best.i ?? 0) % 5];
     carObj = createHybridVehicle(specKey, best.color, textures);
     carObj.position.set(best.x, 0.02, best.z);
     carObj.rotation.y = best.ry;
@@ -673,6 +772,13 @@ renderer.setAnimationLoop(now => {
   let focusZ = rig.position.z;
   let heading = state.yaw;
 
+  // === DRAMATİK KAZA ANİMASYONU (Araç Çarpması + Eve Dönüş) ===
+  if (state.st === 'crash') {
+    crashAnim(dt);
+    gfx.render();
+    return;
+  }
+
   // === UÇUŞ & KURTARMA ===
   if (state.flying || state.planeCrashed) {
     const finished = flight.update(dt, gasIn, brkIn, steerIn, !!state.keys.Space, rig, camera, renderer.xr.isPresenting);
@@ -869,10 +975,10 @@ renderer.setAnimationLoop(now => {
     }
   }
 
-  // Kapı animasyonu
+  // Kapı animasyonu (orijinal dışa doğru açılış!)
   if (state.doorAnim > 0 && state.doorTarget?.userData?.doorPivot) {
-    state.doorAnim = Math.max(0, state.doorAnim - rawDt * 1.8);
-    state.doorTarget.userData.doorPivot.rotation.y = Math.sin(state.doorAnim * Math.PI) * 1.05;
+    state.doorAnim = Math.max(0, state.doorAnim - rawDt * 1.6);
+    state.doorTarget.userData.doorPivot.rotation.y = -Math.sin(state.doorAnim * Math.PI) * 1.05;
   }
 
   // Alt sistem güncellemeleri
@@ -880,13 +986,25 @@ renderer.setAnimationLoop(now => {
   roadsSys.updateCrosswalks(state.gt);
   trafficSys.update(
     dt, focusX, focusZ,
-    () => loseHP(1, 'Yayaya çarptın!'),
-    () => loseHP(1, 'Trafikteki araca çarptın!'),
+    () => crash('Yayaya çarptın! Yaya geçidinde yavaşlayıp durmalısın.', 'Yaya çarpması'),
+    (_c, mode) => {
+      if (mode === 'drive' && state.riding) {
+        damageCar(state.riding.obj, 28);
+        hud.flashScreen('rgba(255,68,0,0.65)', 300);
+        sound.beep(130, 0.3, 'square', 0.22);
+        hud.showToast('💥 BAŞKA ARACA ÇARPTIN! (-1 Can)', 3.8, 'danger');
+        crash('Trafikteki başka araca çarptın!', 'Araç Çarpışması');
+      } else {
+        crash('Trafikteki araç çarptı! Yola yaya geçidinden çıkmalısın.', 'Araç çarpması');
+      }
+    },
     () => { state.score += 50; sound.good(); hud.showToast('🚑 112 Ambulansa yol verdin! (+50)', 3.2, 'good'); },
     () => { state.score += 25; sound.good(); hud.showToast('🚶 Yayaya yol verdin! (+25)', 2.6, 'good'); }
   );
   eventsSys.update(dt, focusX, focusY, focusZ, () => {
-    hud.showToast('🚒 İtfaiye Arduino yangınını başarıyla söndürdü!', 4.2, 'good');
+    state.score += 100;
+    sound.good();
+    hud.showToast('🚒 112 İtfaiye Arduino yangınını söndürdü! (+100)', 4.2, 'good');
   });
   vehiclePhysics.updateParticles(dt);
   ocean.update(dt);
@@ -913,7 +1031,7 @@ renderer.setAnimationLoop(now => {
   }
   if ((mapTick += rawDt) > 0.22) {
     mapTick = 0;
-    hud.drawMaps(focusX, focusZ, heading);
+    hud.drawMaps(focusX, focusZ, (state.riding || state.flying) ? heading + Math.PI : heading);
   }
 
   // Şehir keşfi bildirimi

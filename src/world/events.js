@@ -81,19 +81,20 @@ export function createWorldEvents(scene, textures, sound) {
   targetRing.visible = false;
   scene.add(targetRing);
 
-  function triggerBoom() {
+  function triggerBoom(onFlash) {
     fireGroup.visible = true;
     state.fireActive = true;
-    sound.beep(65, 0.7, 'sawtooth', 0.2);
-    setTimeout(() => sound.beep(42, 0.65, 'square', 0.18), 140);
+    if (onFlash) onFlash('rgba(255,149,0,0.85)', 520);
+    sound.beep(65, 0.75, 'sawtooth', 0.22);
+    setTimeout(() => sound.beep(42, 0.7, 'square', 0.2), 150);
   }
 
   function triggerFireTruck() {
     fireTruck.visible = true;
     state.truckActive = true;
     state.trkT = 0;
-    sound.beep(680, 0.3, 'square', 0.15);
-    setTimeout(() => sound.beep(880, 0.3, 'square', 0.15), 320);
+    sound.beep(700, 0.3, 'square', 0.16);
+    setTimeout(() => sound.beep(900, 0.3, 'square', 0.16), 350);
   }
 
   function reset() {
@@ -120,27 +121,35 @@ export function createWorldEvents(scene, textures, sound) {
       fireLight.intensity = 22 + Math.sin(state.gt * 19) * 8;
     }
 
-    // İtfaiye hareketi ve söndürme
+    // İtfaiye: orijinaldeki gibi caddeden (z = 36.7) eve sürüş + kırmızı/mavi siren + su fıskiyesi + söndürme + çıkış
     if (fireTruck.visible) {
       state.trkT += dt;
-      const sx = PL['İTFAİYE'][0], sz = PL['İTFAİYE'][1];
-      const tx = HOME[0] + 6.5, tz = HOME[1] + 5.5;
-      const p = Math.min(1, state.trkT / 7.5);
-      const ease = p * p * (3 - 2 * p);
-      fireTruck.position.set(sx + (tx - sx) * ease, 0.04, sz + (tz - sz) * ease);
-      fireTruck.rotation.y = Math.atan2(tx - sx, tz - sz);
-      fireTruck.userData.l.material.emissiveIntensity = Math.sin(state.gt * 18) > 0 ? 2.8 : 0.3;
+      const x = Math.max(HOME[0], -5.5 - state.trkT * 14);
+      fireTruck.position.set(x, 0.04, 36.7);
+      fireTruck.rotation.y = -Math.PI / 2;
+      const sirenRed = Math.sin(state.gt * 20) > 0;
+      if (fireTruck.userData.l?.material) {
+        fireTruck.userData.l.material.color.setHex(sirenRed ? 0xff0000 : 0x2244ff);
+        fireTruck.userData.l.material.emissive?.setHex(sirenRed ? 0xff0000 : 0x2244ff);
+        fireTruck.userData.l.material.emissiveIntensity = 2.8;
+      }
 
-      if (p >= 1) {
-        waterJet.visible = true;
-        waterJet.position.set(fireTruck.position.x - 3.5, 2.4, fireTruck.position.z - 2.0);
-        waterJet.lookAt(HOME[0], 1.6, HOME[1] + 2);
-        if (state.trkT > 11.5 && fireGroup.visible) {
-          fireGroup.visible = false;
-          waterJet.visible = false;
-          state.fireActive = false;
-          if (onFireExtinguished) onFireExtinguished();
-        }
+      const spraying = x <= HOME[0] && state.trkT < 8.6;
+      waterJet.visible = spraying;
+      if (spraying) {
+        waterJet.position.set(x, 2.2, 39.5);
+        waterJet.lookAt(HOME[0], 1.8, HOME[1] + 2);
+      }
+      if (state.trkT > 8.6 && fireGroup.visible) {
+        fireGroup.visible = false;
+        waterJet.visible = false;
+        state.fireActive = false;
+        if (onFireExtinguished) onFireExtinguished();
+      }
+      if (state.trkT > 11.2) {
+        fireTruck.visible = false;
+        waterJet.visible = false;
+        state.truckActive = false;
       }
     }
 

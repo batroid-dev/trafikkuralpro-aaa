@@ -88,6 +88,10 @@ export function createMenuShowroom(scene, camera, textures, callbacks) {
     `;
   }
 
+  const SHOWCASE_ORDER = ['porsche', 'bmw', 'mercedes', 'mustang', 'audi', 'rangerover', 'tesla', 'togg'];
+  let showcaseIdx = 0;
+  let showcaseTimer = 0;
+
   function buildGarageUI() {
     const grid = document.getElementById('veh-grid');
     if (grid) {
@@ -115,7 +119,7 @@ export function createMenuShowroom(scene, camera, textures, callbacks) {
         grid.appendChild(btn);
       });
     }
-    showVehicleInShowroom(state.selectedVeh);
+    showVehicleInShowroom(SHOWCASE_ORDER[0]);
   }
 
   // Fareyle sürükleyerek 360° inceleme
@@ -148,6 +152,12 @@ export function createMenuShowroom(scene, camera, textures, callbacks) {
     if (!isMenu) return;
 
     if (state.showroomAutoSpin) state.showroomYaw += dt * 0.24;
+    showcaseTimer += dt;
+    if (showcaseTimer >= 5.5 && !state.showroomDragging) {
+      showcaseTimer = 0;
+      showcaseIdx = (showcaseIdx + 1) % SHOWCASE_ORDER.length;
+      showVehicleInShowroom(SHOWCASE_ORDER[showcaseIdx]);
+    }
     const r = state.showroomDist;
     const p = state.showroomPitch;
     camera.position.set(

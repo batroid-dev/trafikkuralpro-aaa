@@ -430,8 +430,8 @@ button.s, button.on {
   pointer-events: auto;
 }
 #minimap {
-  width: 206px;
-  height: 206px;
+  width: 210px;
+  height: 228px;
   border-radius: 20px;
   border: 2px solid rgba(255, 255, 255, 0.28);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
@@ -786,7 +786,7 @@ button.s, button.on {
   .menu-bottom-dock { grid-template-columns: 1fr; max-height: 58vh; }
   .menu-stages { display: none; }
   .veh-grid { max-height: 116px; }
-  #minimap { width: 132px; height: 132px; border-radius: 14px; }
+  #minimap { width: 138px; height: 150px; border-radius: 14px; }
   #speedo { width: 196px; right: 10px; bottom: 10px; padding: 10px 12px; }
   #spd-val { font-size: 32px; }
 }

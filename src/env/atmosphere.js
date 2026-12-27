@@ -77,15 +77,20 @@ export function createAtmosphereSystem(renderer, scene, rig) {
       void main() {
         vec3 d = normalize(vWorldPos);
         if (d.y < 0.02) discard;
-        vec2 uv = d.xz / (d.y + 0.16);
-        float n = fbm(uv * 1.2 + vec2(uTime * 0.012, uTime * 0.004));
-        float density = smoothstep(uCoverage, uCoverage + 0.34, n);
-        float horizonFade = smoothstep(0.02, 0.24, d.y);
-        float sunGlow = pow(max(dot(d, normalize(uSunDir)), 0.0), 6.0);
-        float shade = smoothstep(0.2, 0.85, n);
+        vec2 uv = d.xz / (d.y + 0.14);
+        vec2 drift = vec2(uTime * 0.011, uTime * 0.004);
+        float n = fbm(uv * 1.15 + drift);
+        float cirrus = smoothstep(0.56, 0.90, fbm(uv * vec2(0.75, 2.2) - drift * 0.5)) * 0.28;
+        float density = smoothstep(uCoverage, uCoverage + 0.30, n);
+        float horizonFade = smoothstep(0.02, 0.22, d.y);
+        float cosSun = max(dot(d, normalize(uSunDir)), 0.0);
+        float sunGlow = pow(cosSun, 8.0);
+        float silverLining = pow(cosSun, 24.0) * (1.0 - smoothstep(0.3, 0.75, density));
+        float shade = smoothstep(0.22, 0.84, n);
         vec3 col = mix(uShadeColor, uCloudColor, shade);
-        col += uSunColor * sunGlow * (0.45 + 0.4 * (1.0 - shade));
-        gl_FragColor = vec4(col, density * horizonFade * uOpacity);
+        col += uSunColor * (sunGlow * (0.48 + 0.4 * (1.0 - shade)) + silverLining * 0.85);
+        float alpha = clamp(density + cirrus, 0.0, 1.0) * horizonFade * uOpacity;
+        gl_FragColor = vec4(col, alpha);
       }
     `
   });
@@ -370,12 +375,13 @@ export function createAtmosphereSystem(renderer, scene, rig) {
     stars.position.set(focusX, 0, focusZ);
     moon.position.set(focusX - 650, 520, focusZ - 900);
 
-    // Yağmur animasyonu
+    // Yağmur animasyonu (rüzgar eğimli + gece fırtınasında gerçekçi şimşek parlaması)
     if (rain.visible && !isMenu) {
+      const windX = 0.28 + Math.sin(state.gt * 0.9) * 0.14;
       const attr = rainGeo.attributes.position;
       const arr = attr.array;
       for (let i = 0; i < rainCount; i++) {
-        rainSeeds[i * 3 + 1] -= 26 * dt;
+        rainSeeds[i * 3 + 1] -= 28 * dt;
         if (rainSeeds[i * 3 + 1] < 0) {
           rainSeeds[i * 3 + 1] = 17 + Math.random() * 2;
         }
@@ -385,11 +391,17 @@ export function createAtmosphereSystem(renderer, scene, rig) {
         arr[i * 6] = rx;
         arr[i * 6 + 1] = ry;
         arr[i * 6 + 2] = rz;
-        arr[i * 6 + 3] = rx + 0.12;
-        arr[i * 6 + 4] = ry - 1.1;
-        arr[i * 6 + 5] = rz;
+        arr[i * 6 + 3] = rx + windX;
+        arr[i * 6 + 4] = ry - 1.25;
+        arr[i * 6 + 5] = rz + 0.08;
       }
       attr.needsUpdate = true;
+
+      if (state.D === 2) {
+        const bolt = Math.sin(state.gt * 0.43) > 0.994 && Math.sin(state.gt * 28) > 0.2;
+        ambLight.intensity = bolt ? 1.55 : 0.22;
+        hemi.intensity = bolt ? 2.1 : 0.42;
+      }
     }
 
     // Dinamik sokak lambaları

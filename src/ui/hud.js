@@ -115,81 +115,239 @@ export function createHudSystem(callbacks) {
     }
   }
 
-  function renderMapCanvas(ctx, size, px, pz, heading = 0) {
+  function drawMiniMap(ctx, size, px0, pz0, heading = 0) {
     if (!ctx) return;
-    const scale = size / 2520;
-    const mx = x => size / 2 + x * scale;
-    const mz = z => size / 2 + z * scale;
+    const cw = ctx.canvas.width;
+    const ch = ctx.canvas.height;
+    const mapH = ch - 58;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = '#101a2e';
+    ctx.fillRect(0, 0, cw, mapH);
 
-    ctx.fillStyle = '#0f1b2d';
-    ctx.fillRect(0, 0, size, size);
+    const c = state.MQ[state.mi];
+    const s = c && c.s[state.si];
+    const tg = s && s[0];
+    const tp = tg && PL[tg];
+
+    let cx = px0, cz = pz0, range = 145;
+    if (tp) {
+      cx = (px0 + tp[0]) / 2;
+      cz = (pz0 + tp[1]) / 2;
+      range = Math.max(125, Math.max(Math.abs(tp[0] - px0), Math.abs(tp[1] - pz0)) * 0.72 + 65);
+    }
+    const q = (Math.min(cw, mapH) / 2) / range;
+    const m = v => cw / 2 + (v - cx) * q;
+    const mz = v => mapH / 2 + (v - cz) * q;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, cw, mapH);
+    ctx.clip();
 
     // Okyanus
-    ctx.fillStyle = '#075985';
-    ctx.fillRect(0, 0, size, mz(-1340));
+    ctx.fillStyle = '#0c4a6e';
+    ctx.fillRect(0, 0, cw, mz(-1340));
 
     // Şehir alanları
-    CITIES.forEach(c => {
-      ctx.fillStyle = '#' + c.col.toString(16).padStart(6, '0') + '44';
+    CITIES.forEach(ct => {
+      ctx.fillStyle = '#' + ct.col.toString(16).padStart(6, '0') + '44';
       ctx.beginPath();
-      ctx.arc(mx(c.x), mz(c.z), c.r * scale, 0, Math.PI * 2);
+      ctx.arc(m(ct.x), mz(ct.z), ct.r * q, 0, Math.PI * 2);
       ctx.fill();
     });
 
-    // Otoyollar
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = Math.max(2, size * 0.008);
+    // Otoyollar & Çevre Yolu
+    ctx.strokeStyle = '#22252b';
+    ctx.lineWidth = Math.max(3, 14 * q);
     HIGHWAYS.concat(RING_HW).forEach(h => {
       ctx.beginPath();
-      ctx.moveTo(mx(h.x1), mz(h.z1));
-      ctx.lineTo(mx(h.x2), mz(h.z2));
+      ctx.moveTo(m(h.x1), mz(h.z1));
+      ctx.lineTo(m(h.x2), mz(h.z2));
+      ctx.stroke();
+    });
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = Math.max(1, 2 * q);
+    HIGHWAYS.concat(RING_HW).forEach(h => {
+      ctx.beginPath();
+      ctx.moveTo(m(h.x1), mz(h.z1));
+      ctx.lineTo(m(h.x2), mz(h.z2));
       ctx.stroke();
     });
 
-    // Aktif hedef
-    const m = state.MQ[state.mi];
-    const step = m && m.s[state.si];
-    if (step && PL[step[0]]) {
-      const [tx, tz] = PL[step[0]];
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
+    // Egeport cadde ağı
+    ctx.fillStyle = '#3a4250';
+    for (const r of [-245, -175, -105, -35, 35, 105, 175, 245]) {
+      ctx.fillRect(m(r) - 4 * q, mz(-255), Math.max(1.5, 8 * q), 510 * q);
+      ctx.fillRect(m(-255), mz(r) - 4 * q, 510 * q, Math.max(1.5, 8 * q));
+    }
+
+    // Kesikli sarı rota çizgisi
+    if (tp) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([6, 4]);
       ctx.beginPath();
-      ctx.moveTo(mx(px), mz(pz));
-      ctx.lineTo(mx(tx), mz(tz));
+      ctx.moveTo(m(px0), mz(pz0));
+      ctx.lineTo(m(tp[0]), mz(tp[1]));
       ctx.stroke();
       ctx.setLineDash([]);
-
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.arc(mx(tx), mz(tz), Math.max(4, size * 0.022), 0, Math.PI * 2);
-      ctx.fill();
     }
 
-    // Oyuncu işareti
+    // Konum işaretleri
+    ctx.font = 'bold 9.5px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    for (const k in PL) {
+      const p = PL[k];
+      const isT = k === tg;
+      const sx = m(p[0]);
+      const sy = mz(p[1]);
+      if (!isT && (sx < -18 || sx > cw + 18 || sy < -18 || sy > mapH + 18)) continue;
+      if (isT) {
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 9 + Math.sin(state.gt * 8) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#' + p[2].toString(16).padStart(6, '0');
+      ctx.beginPath();
+      ctx.arc(sx, sy, isT ? 6.5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(isT ? k : k.slice(0, 2), sx, sy + (isT ? -10 : 3));
+    }
+
+    // Oyuncu kırmızı ok (heading=0 -> Kuzey/Yukarı)
     ctx.save();
-    ctx.translate(mx(px), mz(pz));
+    ctx.translate(m(px0), mz(pz0));
     ctx.rotate(-heading);
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = '#ff3b30';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(0, -size * 0.032);
-    ctx.lineTo(size * 0.022, size * 0.022);
-    ctx.lineTo(-size * 0.022, size * 0.022);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(-6, 7);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    ctx.restore();
     ctx.restore();
 
-    if (size > 400) {
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '800 22px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      CITIES.forEach(c => ctx.fillText(c.name, mx(c.x), mz(c.z) - 24));
+    // Alt bilgi şeridi (orijinal stilde)
+    ctx.fillStyle = 'rgba(20, 42, 74, 0.96)';
+    ctx.fillRect(0, mapH, cw, ch - mapH);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 9.5px Inter, sans-serif';
+    ctx.fillText(c ? `Görev ${state.mi + 1}/${state.MQ.length}: ${c.n.slice(0, 20)}` : 'Tüm görevler bitti!', 8, mapH + 16);
+    ctx.fillStyle = '#ffd166';
+    ctx.font = 'bold 10.5px Inter, sans-serif';
+    ctx.fillText(s ? `→ ${s[0]}${tp ? ` (${Math.round(Math.hypot(tp[0] - px0, tp[1] - pz0))} m)` : ''}` : 'Serbest Gezi', 8, mapH + 34);
+    ctx.fillStyle = '#90e0ef';
+    const modeTxt = state.flying ? '✈️ JET' : state.riding ? `🚗 V${state.gear}` : state.mi < 1 && !state.demoMode ? '🚶 YAYA' : '🚗 ARAÇ AÇIK';
+    ctx.fillText(`★ ${state.score}  ❤️${Math.max(0, state.hp)}  ${modeTxt}`, 8, mapH + 50);
+    void size;
+  }
+
+  function drawBigMap(ctx, size, px0, pz0, heading = 0) {
+    if (!ctx) return;
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = '#a8c686';
+    ctx.fillRect(0, 0, size, size);
+
+    const q = size / 2360;
+    const m = v => size / 2 + v * q;
+    const mz = v => size / 2 + (v + 120) * q;
+
+    // Kuzey Okyanusu
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 0, size, mz(-1340));
+
+    CITIES.forEach(ct => {
+      ctx.fillStyle = '#' + ct.col.toString(16).padStart(6, '0') + '55';
+      ctx.beginPath();
+      ctx.arc(m(ct.x), mz(ct.z), ct.r * q, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Otoyollar (koyu asfalt + sarı orta çizgi)
+    ctx.strokeStyle = '#22252b';
+    ctx.lineWidth = 10;
+    HIGHWAYS.concat(RING_HW).forEach(h => {
+      ctx.beginPath(); ctx.moveTo(m(h.x1), mz(h.z1)); ctx.lineTo(m(h.x2), mz(h.z2)); ctx.stroke();
+    });
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2;
+    HIGHWAYS.concat(RING_HW).forEach(h => {
+      ctx.beginPath(); ctx.moveTo(m(h.x1), mz(h.z1)); ctx.lineTo(m(h.x2), mz(h.z2)); ctx.stroke();
+    });
+
+    // Egeport cadde ağı
+    ctx.fillStyle = '#3a3d45';
+    for (const r of [-245, -175, -105, -35, 35, 105, 175, 245]) {
+      ctx.fillRect(m(r) - 2, mz(-255), 4, 510 * q);
+      ctx.fillRect(m(-255), mz(r) - 2, 510 * q, 4);
     }
+
+    const mc = state.MQ[state.mi];
+    const ms = mc && mc.s[state.si];
+    const tg = ms && ms[0];
+    const tp = tg && PL[tg];
+    if (tp) {
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 5;
+      ctx.setLineDash([14, 9]);
+      ctx.beginPath();
+      ctx.moveTo(m(px0), mz(pz0));
+      ctx.lineTo(m(tp[0]), mz(tp[1]));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.textAlign = 'center';
+    for (const k in PL) {
+      const p = PL[k];
+      const isT = k === tg;
+      const sx = m(p[0]);
+      const sy = mz(p[1]);
+      ctx.fillStyle = '#' + p[2].toString(16).padStart(6, '0');
+      ctx.beginPath();
+      ctx.arc(sx, sy, isT ? 14 : 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = isT ? 3.5 : 2;
+      ctx.stroke();
+      ctx.fillStyle = isT ? '#ffd166' : '#0f172a';
+      ctx.font = isT ? 'bold 20px Inter, sans-serif' : 'bold 12px Inter, sans-serif';
+      ctx.fillText(isT ? `📍 ${k} (${Math.round(Math.hypot(p[0] - px0, p[1] - pz0))}m)` : k, sx, isT ? sy - 22 : sy + 20);
+    }
+
+    // Şehir isimleri
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 18px Inter, sans-serif';
+    CITIES.forEach(ct => ctx.fillText(ct.name, m(ct.x), mz(ct.z) - ct.r * q - 10));
+
+    // Oyuncu kırmızı ok (heading=0 -> Kuzey/Yukarı)
+    ctx.save();
+    ctx.translate(m(px0), mz(pz0));
+    ctx.rotate(-heading);
+    ctx.fillStyle = '#ff3b30';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(10, 12);
+    ctx.lineTo(-10, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawMaps(px, pz, heading) {
-    renderMapCanvas(miniCtx, 220, px, pz, heading);
-    if (state.showingBigMap) renderMapCanvas(bigCtx, 1024, px, pz, heading);
+    drawMiniMap(miniCtx, 220, px, pz, heading);
+    if (state.showingBigMap) drawBigMap(bigCtx, 1024, px, pz, heading);
   }
 
   function renderQuizOverlay() {

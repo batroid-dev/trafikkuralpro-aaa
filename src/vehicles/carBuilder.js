@@ -868,51 +868,92 @@ export function buildSculptedVehicle(specKey, colorOverride, textures) {
 }
 
 let _trafShared = null;
-function getTrafShared() {
+function getTrafShared(textures) {
   if (_trafShared) return _trafShared;
+  const plateCanvas = document.createElement('canvas');
+  plateCanvas.width = 128; plateCanvas.height = 32;
+  const pg = plateCanvas.getContext('2d');
+  pg.fillStyle = '#f8fafc'; pg.fillRect(0, 0, 128, 32);
+  pg.fillStyle = '#1d4ed8'; pg.fillRect(0, 0, 18, 32);
+  pg.fillStyle = '#0f172a'; pg.font = 'bold 16px monospace'; pg.textAlign = 'center'; pg.textBaseline = 'middle';
+  pg.fillText('82 TR 34', 72, 17);
+  const plateTex = new THREE.CanvasTexture(plateCanvas);
+  plateTex.colorSpace = THREE.SRGBColorSpace;
+
   _trafShared = {
-    glass: new THREE.MeshStandardMaterial({ color: 0x102236, roughness: 0.06, metalness: 0.88, envMapIntensity: 1.8 }),
-    trim: new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.65, metalness: 0.2 }),
-    hlM: new THREE.MeshStandardMaterial({ color: 0xfff8cc, emissive: 0xfff3b0, emissiveIntensity: 1.2 }),
-    tlM: new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0xef4444, emissiveIntensity: 1.0 }),
-    rimM: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.88 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0x0e2033, roughness: 0.05, metalness: 0.45, clearcoat: 1.0, envMapIntensity: 2.0 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.82, metalness: 0.12 }),
+    grilleM: new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.55, metalness: 0.72 }),
+    chromeM: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.94, envMapIntensity: 1.8 }),
+    hlM: new THREE.MeshStandardMaterial({ color: 0xfff8cc, emissive: 0xfff3b0, emissiveIntensity: 1.35 }),
+    tlM: new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0xef4444, emissiveIntensity: 1.15 }),
+    plateM: new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.45, metalness: 0.1 }),
+    rimM: new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.18, metalness: 0.92, envMapIntensity: 1.8 }),
     paintCache: new Map(),
     bodyCache: new Map(),
-    wGeo: new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateZ(Math.PI / 2),
-    rGeo: new THREE.CylinderGeometry(0.23, 0.23, 0.28, 12).rotateZ(Math.PI / 2)
+    mirrorGeo: new THREE.BoxGeometry(0.18, 0.11, 0.22),
+    plateGeo: new THREE.BoxGeometry(0.52, 0.12, 0.03),
+    grilleGeo: new THREE.BoxGeometry(0.92, 0.22, 0.06),
+    hlGeo: new THREE.BoxGeometry(0.42, 0.11, 0.08),
+    tlGeo: new THREE.BoxGeometry(0.46, 0.11, 0.08),
+    wheelGeos: getMergedWheelGeos(0.35, 0.24, 5),
+    wheelGeosBig: getMergedWheelGeos(0.40, 0.27, 5),
+    textures
   };
   return _trafShared;
 }
 
 export function buildTrafficCarMesh(colorHex, variant, textures) {
   const g = new THREE.Group();
-  const isSuv = variant === 1;
-  const isHatch = variant === 2;
-  const sh = getTrafShared();
+  const v = variant % 5; // 0: sedan, 1: suv, 2: hatchback, 3: sport coupe, 4: van
+  const isSuv = v === 1;
+  const isHatch = v === 2;
+  const isCoupe = v === 3;
+  const isVan = v === 4;
+  const sh = getTrafShared(textures);
   let paint = sh.paintCache.get(colorHex);
   if (!paint) {
-    paint = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.18, metalness: 0.62, envMapIntensity: 1.45 });
+    paint = new THREE.MeshPhysicalMaterial({
+      color: colorHex,
+      roughness: 0.18,
+      metalness: 0.58,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.7
+    });
     sh.paintCache.set(colorHex, paint);
   }
-  const { glass, trim, hlM, tlM, rimM, wGeo, rGeo } = sh;
+  const { glass, trim, grilleM, hlM, tlM, plateM, rimM, mirrorGeo, plateGeo, grilleGeo, hlGeo, tlGeo } = sh;
+  const wShared = getWheelShared(textures);
 
-  let bGeos = sh.bodyCache.get(variant);
+  let bGeos = sh.bodyCache.get(v);
   if (!bGeos) {
     const lowerPts = isSuv
-      ? [[-2.15, 0.36], [2.15, 0.36], [2.25, 0.65], [2.12, 1.02], [-2.12, 1.04], [-2.22, 0.65]]
-      : isHatch
-        ? [[-1.95, 0.28], [1.95, 0.28], [2.05, 0.52], [1.85, 0.80], [-1.92, 0.84], [-2.02, 0.52]]
-        : [[-2.12, 0.28], [2.12, 0.28], [2.22, 0.5], [2.06, 0.8], [-2.06, 0.82], [-2.2, 0.5]];
+      ? [[-2.20, 0.36], [2.20, 0.36], [2.32, 0.66], [2.16, 1.06], [-2.16, 1.08], [-2.28, 0.66]]
+      : isVan
+        ? [[-2.42, 0.34], [2.32, 0.34], [2.42, 0.72], [2.28, 1.15], [-2.35, 1.15], [-2.45, 0.72]]
+        : isCoupe
+          ? [[-2.18, 0.24], [2.18, 0.24], [2.30, 0.48], [2.10, 0.72], [-2.10, 0.78], [-2.26, 0.48]]
+          : isHatch
+            ? [[-1.96, 0.28], [1.96, 0.28], [2.06, 0.52], [1.86, 0.80], [-1.92, 0.84], [-2.02, 0.52]]
+            : [[-2.16, 0.28], [2.16, 0.28], [2.26, 0.52], [2.08, 0.82], [-2.08, 0.84], [-2.22, 0.52]];
     const cabPts = isSuv
-      ? [[-1.95, 0.96], [1.05, 0.96], [0.55, 1.62], [-1.72, 1.62], [-2.02, 1.25]]
-      : isHatch
-        ? [[-1.75, 0.78], [0.95, 0.78], [0.42, 1.38], [-1.42, 1.38], [-1.8, 1.04]]
-        : [[-1.45, 0.78], [0.98, 0.78], [0.46, 1.38], [-0.88, 1.38], [-1.45, 0.96]];
+      ? [[-2.02, 0.98], [1.08, 0.98], [0.58, 1.66], [-1.78, 1.66], [-2.08, 1.28]]
+      : isVan
+        ? [[-2.28, 1.08], [1.82, 1.08], [1.34, 1.98], [-2.22, 1.98], [-2.34, 1.54]]
+        : isCoupe
+          ? [[-1.56, 0.68], [0.92, 0.68], [0.22, 1.20], [-0.95, 1.22], [-1.58, 0.88]]
+          : isHatch
+            ? [[-1.76, 0.78], [0.96, 0.78], [0.42, 1.38], [-1.42, 1.38], [-1.80, 1.04]]
+            : [[-1.48, 0.78], [1.02, 0.78], [0.46, 1.40], [-0.90, 1.40], [-1.48, 0.98]];
+    const roofW = isVan ? 1.88 : isSuv ? 1.72 : isCoupe ? 1.56 : 1.60;
+    const bodyW = isVan ? 1.98 : isSuv ? 1.94 : isCoupe ? 1.92 : 1.86;
     bGeos = {
-      lower: makeSculptedProfile(lowerPts, isSuv ? 1.92 : 1.84, 0.08, 2),
-      cab: makeSculptedProfile(cabPts, isSuv ? 1.66 : 1.56, 0.06, 2)
+      lower: makeSculptedProfile(lowerPts, bodyW, 0.08, 2),
+      cab: makeSculptedProfile(cabPts, roofW, 0.06, 2),
+      roofCap: new THREE.BoxGeometry(roofW - 0.14, 0.07, isVan ? 3.2 : isSuv ? 2.2 : isHatch ? 1.75 : 1.28)
     };
-    sh.bodyCache.set(variant, bGeos);
+    sh.bodyCache.set(v, bGeos);
   }
 
   const body = new THREE.Mesh(bGeos.lower, paint);
@@ -920,22 +961,54 @@ export function buildTrafficCarMesh(colorHex, variant, textures) {
   g.add(body);
   const cab = new THREE.Mesh(bGeos.cab, glass);
   g.add(cab);
+  const roof = new THREE.Mesh(bGeos.roofCap, paint);
+  roof.position.set(0, isVan ? 1.99 : isSuv ? 1.67 : isCoupe ? 1.23 : 1.41, isVan ? -0.45 : isSuv ? -0.58 : isHatch ? -0.48 : -0.22);
+  g.add(roof);
 
-  const zf = isSuv ? 2.24 : isHatch ? 2.04 : 2.20;
-  [-0.62, 0.62].forEach(x => {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.11, 0.08), hlM);
-    h.position.set(x, isSuv ? 0.76 : 0.62, zf); g.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.08), tlM);
-    t.position.set(x, isSuv ? 0.82 : 0.68, -zf); g.add(t);
+  // Yan aynalar
+  const mirY = isVan ? 1.22 : isSuv ? 1.12 : isCoupe ? 0.80 : 0.92;
+  const mirX = isVan ? 1.06 : isSuv ? 1.02 : 0.98;
+  [-mirX, mirX].forEach(sx => {
+    const mir = new THREE.Mesh(mirrorGeo, paint);
+    mir.position.set(sx, mirY, isVan ? 1.1 : 0.58);
+    g.add(mir);
   });
 
-  const wr = isSuv ? 0.39 : 0.34;
-  [-0.9, 0.9].forEach(x => [-1.32, 1.32].forEach(z => {
-    const tw = new THREE.Mesh(wGeo, trim); tw.position.set(x, wr, z); g.add(tw);
-    const rm = new THREE.Mesh(rGeo, rimM); rm.position.set(x, wr, z); g.add(rm);
+  // Ön panjur, farlar, stoplar & plakalar
+  const zf = isVan ? 2.40 : isSuv ? 2.30 : isCoupe ? 2.28 : isHatch ? 2.05 : 2.24;
+  const hlY = isVan ? 0.78 : isSuv ? 0.78 : isCoupe ? 0.54 : 0.62;
+  const gr = new THREE.Mesh(grilleGeo, grilleM);
+  gr.position.set(0, hlY - 0.08, zf); g.add(gr);
+  const pF = new THREE.Mesh(plateGeo, plateM);
+  pF.position.set(0, hlY - 0.24, zf + 0.02); g.add(pF);
+  const pR = new THREE.Mesh(plateGeo, plateM);
+  pR.position.set(0, hlY - 0.14, -zf - 0.01); g.add(pR);
+
+  [-0.64, 0.64].forEach(x => {
+    const h = new THREE.Mesh(hlGeo, hlM);
+    h.position.set(x, hlY, zf); g.add(h);
+    const t = new THREE.Mesh(tlGeo, tlM);
+    t.position.set(x, hlY + 0.08, -zf); g.add(t);
+  });
+  // Boydan boya modern arka LED stop şeridi
+  const tBar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.04, 0.06), tlM);
+  tBar.position.set(0, hlY + 0.08, -zf); g.add(tBar);
+
+  // Detaylı alaşım jantlı tekerlekler (paylaşımlı merged geometri!)
+  const wg = (isSuv || isVan) ? sh.wheelGeosBig : sh.wheelGeos;
+  const wr = (isSuv || isVan) ? 0.40 : 0.35;
+  const wx = isVan ? 0.96 : 0.92;
+  const wz = isVan ? 1.56 : 1.36;
+  [-wx, wx].forEach(x => [-wz, wz].forEach(z => {
+    const t = new THREE.Mesh(wg.tireGeo, wShared.tireMat);
+    t.position.set(x, wr, z); g.add(t);
+    const d = new THREE.Mesh(wg.darkGeo, wShared.darkAlloy);
+    d.position.set(x, wr, z); g.add(d);
+    const a = new THREE.Mesh(wg.alloyGeo, rimM);
+    a.position.set(x, wr, z); g.add(a);
   }));
 
-  void textures;
+  void trim;
   return g;
 }
 
